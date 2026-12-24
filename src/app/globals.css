@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+@theme {
+  /* Core surfaces */
+  --color-canvas: #0A0A0C;
+  --color-panel: #101013;
+  --color-surface: #16161B;
+  --color-elevated: #1D1D24;
+
+  /* Solid neutral hairline borders */
+  --color-border-subtle: #1E1E24;
+  --color-border-default: #27272E;
+  --color-border-strong: #3B3B45;
+
+  /* Text hierarchy */
+  --color-text-primary: #F3F3F1;
+  --color-text-secondary: #A1A1AA;
+  --color-text-muted: #7E7E8A;
+
+  /* Primary CTA */
+  --color-cta-bg: #F3F3F1;
+  --color-cta-text: #0A0A0C;
+  --color-cta-hover: #E2E2DE;
+
+  /* Brand accent: Architectural Brass (<2% viewport) */
+  --color-brass: #C9A449;
+
+  /* Semantic verdict tokens (solid hex) */
+  --color-approve-text: #34D399;
+  --color-approve-fill: #0C211A;
+  --color-approve-border: #164635;
+
+  --color-modify-text: #38BDF8;
+  --color-modify-fill: #0B1D2A;
+  --color-modify-border: #16415C;
+
+  --color-escalate-text: #F59E0B;
+  --color-escalate-fill: #231908;
+  --color-escalate-border: #523A10;
+
+  --color-block-text: #FB7185;
+  --color-block-fill: #250D14;
+  --color-block-border: #5A1A29;
+
+  /* Diff palette */
+  --color-diff-del-text: #FDA4AF;
+  --color-diff-del-fill: #241015;
+  --color-diff-add-text: #6EE7B7;
+  --color-diff-add-fill: #0D221B;
+
+  /* Typography */
+  --font-ibm-plex-sans: "IBM Plex Sans";
+  --font-jetbrains-mono: "JetBrains Mono";
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Radius ceiling: max 8px across the entire app */
+  --radius-none: 0px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+  --radius-full: 9999px;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #0A0A0C;
+    color: #F3F3F1;
+    font-family: var(--font-ibm-plex-sans), "IBM Plex Sans", system-ui, sans-serif;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    border-color: #27272E;
+  }
+
+  :focus-visible {
+    outline: 2px solid #F3F3F1;
+    outline-offset: 2px;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    transition:
+      background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.vg-transition {
+  transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.vg-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #27272E #101013;
+}
+
+.vg-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.vg-scroll::-webkit-scrollbar-track {
+  background: #101013;
+}
+
+.vg-scroll::-webkit-scrollbar-thumb {
+  background-color: #27272E;
+  border: 2px solid #101013;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

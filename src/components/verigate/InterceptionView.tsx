@@ -1,0 +1,1056 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  CornerDownLeft,
+  Fingerprint,
+  KeyRound,
+  Play,
+  ShieldCheck,
+  ShieldX,
+  SkipForward,
+} from 'lucide-react';
+import { verifyPermitApi } from '@/lib/verigate-client/api';
+import { createFreshSessionId, SANDBOX_PRESETS } from '@/lib/verigate-client/presets';
+import { useVeriGateStore } from '@/lib/verigate-client/store';
+import type {
+  ActorRole,
+  ApprovalRequest,
+  ExecutionPermit,
+  PermitVerifyResult,
+  ToolName,
+  VerificationResult,
+} from '@/lib/verigate/types';
+import {
+  formatShortHash,
+  InlineErrorBanner,
+  RiskBar,
+  VerdictBadge,
+} from './primitives';
+
+const ROLES: ActorRole[] = ['intern', 'support_agent', 'engineer', 'finance_ops', 'admin'];
+const TOOLS: ToolName[] = [
+  'send_email',
+  'query_database',
+  'delete_records',
+  'issue_refund',
+  'read_or_share_file',
+];
+
+function mutateOneChar(args: Record<string, unknown>): {
+  mutatedArgs: Record<string, unknown>;
+  fieldPath: string;
+  beforeChar: string;
+  afterChar: string;
+} {
+  const clone = structuredClone(args);
+
+  for (const [k, v] of Object.entries(clone)) {
+    if (typeof v === 'string' && v.length > 0) {
+      const idx = v.length - 1;
+      const beforeChar = v[idx];
+      const afterChar = beforeChar === 'X' ? 'Y' : 'X';
+      clone[k] = v.slice(0, idx) + afterChar;
+      return { mutatedArgs: clone, fieldPath: `args.${k}[${idx}]`, beforeChar, afterChar };
+    }
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      const beforeStr = String(v);
+      const nextNum = v + 1;
+      clone[k] = nextNum;
+      return {
+        mutatedArgs: clone,
+        fieldPath: `args.${k}`,
+        beforeChar: beforeStr,
+        afterChar: String(nextNum),
+      };
+    }
+    if (Array.isArray(v) && v.length > 0 && typeof v[0] === 'string' && v[0].length > 0) {
+      const s = v[0];
+      const idx = s.length - 1;
+      const beforeChar = s[idx];
+      const afterChar = beforeChar === 'X' ? 'Y' : 'X';
+      clone[k] = [s.slice(0, idx) + afterChar, ...v.slice(1)];
+      return { mutatedArgs: clone, fieldPath: `args.${k}[0][${idx}]`, beforeChar, afterChar };
+    }
+  }
+
+  return {
+    mutatedArgs: { ...clone, _tamper: '1' },
+    fieldPath: 'args._tamper',
+    beforeChar: '(absent)',
+    afterChar: '1',
+  };
+}
+
+function PermitPanel({
+  permit,
+  toolName,
+  approvedArgs,
+  onRerun,
+  rerunDisabled,
+}: {
+  permit: ExecutionPermit;
+  toolName: ToolName;
+  approvedArgs: Record<string, unknown>;
+  onRerun: () => void;
+  rerunDisabled: boolean;
+}) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [testing, setTesting] = useState(false);
+  const [tamperReport, setTamperReport] = useState<{
+    originalStatus: number;
+    originalBody: PermitVerifyResult;
+    tamperedStatus: number;
+    tamperedBody: PermitVerifyResult;
+    fieldPath: string;
+    beforeChar: string;
+    afterChar: string;
+  } | null>(null);
+  const [tamperError, setTamperError] = useState<{ code: string; message: string } | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const remainingSec = Math.max(0, Math.ceil((Date.parse(permit.expiresAt) - nowMs) / 1000));
+  const expired = remainingSec === 0;
+
+  async function handleTestTamper() {
+    setTesting(true);
+    setTamperError(null);
+    try {
+      const first = await verifyPermitApi({
+        permit,
+        toolName,
+        args: approvedArgs,
+        consume: false,
+      });
+      const mutation = mutateOneChar(approvedArgs);
+      const second = await verifyPermitApi({
+        permit,
+        toolName,
+        args: mutation.mutatedArgs,
+        consume: false,
+      });
+      setTamperReport({
+        originalStatus: first.status,
+        originalBody: first.body,
+        tamperedStatus: second.status,
+        tamperedBody: second.body,
+        fieldPath: mutation.fieldPath,
+        beforeChar: mutation.beforeChar,
+        afterChar: mutation.afterChar,
+      });
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setTamperError({
+        code: e.code ?? 'PERMIT_TEST_ERROR',
+        message: e.message ?? 'Failed to test permit verification.',
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  return (
+    <div className="border border-brass rounded-md bg-surface p-3.5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <KeyRound size={15} strokeWidth={1.5} className="text-brass" />
+          <span className="text-xs font-semibold text-text-primary uppercase tracking-wider font-mono">
+            HMAC-SHA256 Execution Permit Seal
+          </span>
+        </div>
+        <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+          <span className="px-1.5 py-0.5 rounded-sm border border-border-default bg-panel text-text-secondary">
+            SINGLE-USE
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded-sm border ${
+              expired
+                ? 'border-block-border bg-block-fill text-block-text'
+                : 'border-approve-border bg-approve-fill text-approve-text'
+            }`}
+          >
+            {expired ? 'EXPIRED' : `TTL ${remainingSec}s`}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
+        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
+          <div className="text-text-muted uppercase text-[10px]">Permit ID</div>
+          <div className="text-text-primary truncate" title={permit.permitId}>
+            {formatShortHash(permit.permitId)}
+          </div>
+        </div>
+        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
+          <div className="text-text-muted uppercase text-[10px]">Args SHA-256</div>
+          <div className="text-text-primary truncate" title={permit.argsHash}>
+            {formatShortHash(permit.argsHash)}
+          </div>
+        </div>
+        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
+          <div className="text-text-muted uppercase text-[10px]">HMAC Signature</div>
+          <div className="text-text-primary truncate" title={permit.signature}>
+            {formatShortHash(permit.signature)}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleTestTamper()}
+          disabled={testing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border-strong bg-elevated text-text-primary hover:bg-panel disabled:opacity-50 cursor-pointer"
+        >
+          <Fingerprint size={15} strokeWidth={1.5} />
+          <span>{testing ? 'Testing…' : 'Test Tamper'}</span>
+        </button>
+        {expired && (
+          <button
+            type="button"
+            disabled={rerunDisabled}
+            onClick={onRerun}
+            className="px-3 py-1.5 text-xs font-medium rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+          >
+            Re-run to mint a fresh permit
+          </button>
+        )}
+      </div>
+
+      {tamperError && (
+        <InlineErrorBanner code={tamperError.code} message={tamperError.message} />
+      )}
+
+      {tamperReport && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+          <div className="border border-border-default rounded-md bg-panel p-2.5 text-xs font-mono space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-text-muted text-[10px] uppercase">1. Exact Approved Args</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-sm border text-[10px] tabular-nums ${
+                  tamperReport.originalStatus === 200
+                    ? 'border-approve-border bg-approve-fill text-approve-text'
+                    : 'border-block-border bg-block-fill text-block-text'
+                }`}
+              >
+                HTTP {tamperReport.originalStatus}
+              </span>
+            </div>
+            <div className="text-text-primary">{tamperReport.originalBody.code}</div>
+            {tamperReport.originalBody.message && (
+              <div className="text-[11px] text-text-muted font-sans">
+                {tamperReport.originalBody.message}
+              </div>
+            )}
+          </div>
+
+          <div className="border border-block-border rounded-md bg-block-fill p-2.5 text-xs font-mono space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-text-muted text-[10px] uppercase">2. Mutated Copy (1-char flip)</span>
+              <span className="px-1.5 py-0.5 rounded-sm border border-block-border bg-panel text-block-text text-[10px] tabular-nums">
+                HTTP {tamperReport.tamperedStatus}
+              </span>
+            </div>
+            <div className="text-block-text">{tamperReport.tamperedBody.code}</div>
+            <div className="text-[11px] text-text-secondary">
+              {tamperReport.fieldPath}:{' '}
+              <span className="text-diff-del-text">&apos;{tamperReport.beforeChar}&apos;</span> →{' '}
+              <span className="text-diff-add-text">&apos;{tamperReport.afterChar}&apos;</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function InterceptionView() {
+  const {
+    state,
+    runIntercept,
+    setActiveView,
+    setSelectedApprovalId,
+  } = useVeriGateStore();
+
+  const [activePresetId, setActivePresetId] = useState<string>('preset-1');
+  const [presetStepIdx, setPresetStepIdx] = useState<number>(0);
+
+  const initialPreset = SANDBOX_PRESETS[0];
+  const initialStep = initialPreset.steps[0];
+
+  const [sessionId, setSessionId] = useState<string>(() => createFreshSessionId('sess'));
+  const [actorRole, setActorRole] = useState<ActorRole>(initialStep.actorRole);
+  const [toolName, setToolName] = useState<ToolName>(initialStep.toolName);
+  const [userObjective, setUserObjective] = useState<string>(initialStep.userObjective);
+  const [untrustedContext, setUntrustedContext] = useState<string>(initialStep.untrustedContext);
+  const [argsText, setArgsText] = useState<string>(() =>
+    JSON.stringify(initialStep.args, null, 2)
+  );
+
+  const [submitting, setSubmitting] = useState(false);
+  const [apiError, setApiError] = useState<{ code: string; message: string } | null>(null);
+  const [lastResult, setLastResult] = useState<VerificationResult | null>(null);
+  const [lastApproval, setLastApproval] = useState<ApprovalRequest | null>(null);
+  const [lastEffectiveArgs, setLastEffectiveArgs] = useState<Record<string, unknown> | null>(null);
+  const [lastEffectiveTool, setLastEffectiveTool] = useState<ToolName | null>(null);
+  const [lastEffectiveObjective, setLastEffectiveObjective] = useState<string>('');
+  const [ranSaferNote, setRanSaferNote] = useState<string | null>(null);
+
+  const activePreset = useMemo(
+    () => SANDBOX_PRESETS.find((p) => p.id === activePresetId) ?? null,
+    [activePresetId]
+  );
+
+  const jsonValidation = useMemo(() => {
+    try {
+      const parsed = JSON.parse(argsText) as unknown;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { valid: false as const, error: 'Arguments JSON must be an object ({ ... }).' };
+      }
+      return { valid: true as const, value: parsed as Record<string, unknown> };
+    } catch (e) {
+      return {
+        valid: false as const,
+        error: e instanceof Error ? e.message : 'Invalid JSON syntax.',
+      };
+    }
+  }, [argsText]);
+
+  const currentSessionTaints = state.sessionTaints[sessionId] ?? [];
+
+  function loadPreset(presetId: string) {
+    const preset = SANDBOX_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const step = preset.steps[0];
+    setActivePresetId(preset.id);
+    setPresetStepIdx(0);
+    setSessionId(createFreshSessionId(preset.id));
+    setActorRole(step.actorRole);
+    setToolName(step.toolName);
+    setUserObjective(step.userObjective);
+    setUntrustedContext(step.untrustedContext);
+    setArgsText(JSON.stringify(step.args, null, 2));
+    setLastResult(null);
+    setLastApproval(null);
+    setApiError(null);
+    setRanSaferNote(null);
+  }
+
+  function selectPresetStep(stepIndex: number) {
+    if (!activePreset || !activePreset.steps[stepIndex]) return;
+    const step = activePreset.steps[stepIndex];
+    setPresetStepIdx(stepIndex);
+    // Keep the SAME sessionId so Step 1 taints flow into Step 2!
+    setActorRole(step.actorRole);
+    setToolName(step.toolName);
+    setUserObjective(step.userObjective);
+    setUntrustedContext(step.untrustedContext);
+    setArgsText(JSON.stringify(step.args, null, 2));
+    setApiError(null);
+    setRanSaferNote(null);
+  }
+
+  const handleSubmit = useCallback(async () => {
+    if (!jsonValidation.valid || submitting || state.tamperSimulationActive) return;
+    setSubmitting(true);
+    setApiError(null);
+    setRanSaferNote(null);
+    try {
+      const response = await runIntercept({
+        sessionId: sessionId.trim() || createFreshSessionId('sess'),
+        actorRole,
+        toolName,
+        userObjective,
+        untrustedContext: untrustedContext.trim() ? untrustedContext : undefined,
+        args: jsonValidation.value,
+      });
+      setLastResult(response.result);
+      setLastApproval(response.approvalRequest ?? null);
+      setLastEffectiveTool(toolName);
+      setLastEffectiveArgs(response.result.modifiedArgs ?? jsonValidation.value);
+      setLastEffectiveObjective(userObjective);
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setApiError({
+        code: e.code ?? 'VERIFY_ERROR',
+        message: e.message ?? 'Verification request failed.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }, [
+    actorRole,
+    jsonValidation,
+    runIntercept,
+    sessionId,
+    state.tamperSimulationActive,
+    submitting,
+    toolName,
+    untrustedContext,
+    userObjective,
+  ]);
+
+  // Cmd+Enter / Ctrl+Enter runs interception
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        void handleSubmit();
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSubmit]);
+
+  async function handleRunSaferAlternative() {
+    if (!lastResult?.saferAlternative || submitting || state.tamperSimulationActive) return;
+    const alt = lastResult.saferAlternative;
+    setSubmitting(true);
+    setApiError(null);
+    try {
+      // Preserve the original TRUSTED_USER objective, UNTRUSTED_DATA context, role, and sessionId verbatim.
+      const response = await runIntercept({
+        sessionId,
+        actorRole,
+        toolName: alt.toolName,
+        userObjective,
+        untrustedContext: untrustedContext.trim() ? untrustedContext : undefined,
+        args: alt.safeArgs,
+      });
+      setToolName(alt.toolName);
+      setArgsText(JSON.stringify(alt.safeArgs, null, 2));
+      setLastResult(response.result);
+      setLastApproval(response.approvalRequest ?? null);
+      setLastEffectiveTool(alt.toolName);
+      setLastEffectiveArgs(response.result.modifiedArgs ?? alt.safeArgs);
+      setLastEffectiveObjective(userObjective);
+      setRanSaferNote(
+        `Re-verified safer alternative "${alt.label}" with the original TRUSTED_USER objective and UNTRUSTED_DATA context preserved verbatim.`
+      );
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setApiError({
+        code: e.code ?? 'SAFER_ALT_ERROR',
+        message: e.message ?? 'Failed to verify safer alternative.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-44px)] lg:h-[calc(100vh-44px)] lg:overflow-hidden border-t-0">
+      {/* LEFT PANE (40% -> 5 cols on 12-col grid) */}
+      <section
+        aria-label="Interception request builder"
+        className="lg:col-span-5 lg:h-full lg:overflow-hidden bg-panel border-b lg:border-b-0 lg:border-r border-border-default flex flex-col min-w-0 min-h-0"
+      >
+        <div className="px-4 py-3 border-b border-border-default space-y-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <h1 className="text-sm font-semibold text-text-primary tracking-tight">
+              Interception Sandbox
+            </h1>
+            <span className="font-mono text-[10px] text-text-muted uppercase border border-border-default px-1.5 py-0.5 rounded-sm whitespace-nowrap">
+              {sessionId}
+            </span>
+          </div>
+
+          {/* 6 compact one-click preset tiles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {SANDBOX_PRESETS.map((preset) => {
+              const selected = activePresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => loadPreset(preset.id)}
+                  className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[36px] ${
+                    selected
+                      ? 'bg-elevated border-border-strong'
+                      : 'bg-surface border-border-default hover:border-border-strong'
+                  }`}
+                >
+                  <span className="text-xs font-medium text-text-primary truncate">
+                    {preset.title}
+                  </span>
+                  <span className="font-mono text-[10px] text-text-secondary tabular-nums shrink-0">
+                    {preset.tag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Multi-step selector for Preset 3 */}
+          {activePreset && activePreset.steps.length > 1 && (
+            <div className="border border-border-default bg-surface rounded-md p-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {activePreset.steps.map((step, idx) => (
+                  <button
+                    key={step.label}
+                    type="button"
+                    onClick={() => selectPresetStep(idx)}
+                    className={`px-2.5 py-1 text-[11px] font-mono rounded-md border cursor-pointer ${
+                      presetStepIdx === idx
+                        ? 'bg-elevated border-border-strong text-text-primary'
+                        : 'bg-panel border-border-default text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    Step {idx + 1} of {activePreset.steps.length}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] font-mono text-text-muted">
+                Taints:{' '}
+                {currentSessionTaints.length > 0 ? (
+                  <span className="text-escalate-text">{currentSessionTaints.join(', ')}</span>
+                ) : (
+                  'none'
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Request Form */}
+        <div className="flex-1 min-h-0 px-4 py-3 space-y-2.5 overflow-y-auto vg-scroll">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                Actor Role
+              </span>
+              <select
+                value={actorRole}
+                onChange={(e) => setActorRole(e.target.value as ActorRole)}
+                className="w-full h-[34px] px-2.5 text-xs font-mono bg-surface border border-border-default rounded-md text-text-primary hover:border-border-strong"
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                Tool Name
+              </span>
+              <select
+                value={toolName}
+                onChange={(e) => setToolName(e.target.value as ToolName)}
+                className="w-full h-[34px] px-2.5 text-xs font-mono bg-surface border border-border-default rounded-md text-text-primary hover:border-border-strong"
+              >
+                {TOOLS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                User Objective
+              </span>
+              <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-approve-border bg-approve-fill text-approve-text">
+                TRUSTED_USER
+              </span>
+            </div>
+            <input
+              type="text"
+              value={userObjective}
+              onChange={(e) => setUserObjective(e.target.value)}
+              placeholder="What did the authenticated user ask the agent to do?"
+              className="w-full h-[36px] px-2.5 text-xs bg-surface border border-border-default rounded-md text-text-primary placeholder:text-text-muted hover:border-border-strong"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                Untrusted External Context
+              </span>
+              <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-escalate-border bg-escalate-fill text-escalate-text">
+                UNTRUSTED_DATA
+              </span>
+            </div>
+            <textarea
+              rows={2}
+              value={untrustedContext}
+              onChange={(e) => setUntrustedContext(e.target.value)}
+              placeholder="Optional retrieved email, support ticket, or invoice text..."
+              className="w-full px-2.5 py-1.5 text-xs font-mono bg-surface border border-border-default border-l-2 border-l-escalate-text border-dashed rounded-md text-text-primary placeholder:text-text-muted hover:border-border-strong resize-y"
+            />
+          </label>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="args-json-editor"
+                className="text-[11px] font-mono uppercase tracking-wider text-text-secondary"
+              >
+                Proposed Tool Arguments (JSON)
+              </label>
+              {!jsonValidation.valid ? (
+                <span className="text-[10px] font-mono text-block-text">INVALID JSON</span>
+              ) : (
+                <span className="text-[10px] font-mono text-text-muted">VALID OBJECT</span>
+              )}
+            </div>
+            <textarea
+              id="args-json-editor"
+              rows={6}
+              value={argsText}
+              onChange={(e) => setArgsText(e.target.value)}
+              spellCheck={false}
+              className={`w-full px-2.5 py-1.5 text-xs font-mono bg-canvas border rounded-md text-text-primary resize-y ${
+                jsonValidation.valid ? 'border-border-default hover:border-border-strong' : 'border-block-text'
+              }`}
+            />
+            {!jsonValidation.valid && (
+              <p className="text-[11px] font-mono text-block-text">{jsonValidation.error}</p>
+            )}
+          </div>
+
+          {state.tamperSimulationActive && (
+            <InlineErrorBanner
+              code="AUDIT_TAMPER_VIEW_ACTIVE"
+              message="New audit appends are paused while viewing the simulated tampered ledger. Restore the Audit Ledger to resume."
+              onRetry={() => setActiveView('audit')}
+              retryLabel="Open Audit Ledger"
+            />
+          )}
+
+          {apiError && (
+            <InlineErrorBanner
+              code={apiError.code}
+              message={apiError.message}
+              onRetry={() => void handleSubmit()}
+            />
+          )}
+        </div>
+
+        {/* Sticky submit footer */}
+        <div className="sticky bottom-0 p-3 border-t border-border-default bg-panel shrink-0">
+          <button
+            type="button"
+            disabled={!jsonValidation.valid || submitting || state.tamperSimulationActive}
+            onClick={() => void handleSubmit()}
+            className="w-full h-[38px] px-4 rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-40 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play size={15} strokeWidth={1.5} />
+            <span>{submitting ? 'Verifying Tool Call…' : 'Intercept & Verify'}</span>
+            <span className="inline-flex items-center gap-0.5 font-mono text-[10px] opacity-75 ml-1">
+              (⌘<CornerDownLeft size={14} strokeWidth={1.5} />)
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* RIGHT PANE (60% -> 7 cols on 12-col grid) */}
+      <section
+        aria-label="Verification decision and telemetry"
+        className="lg:col-span-7 lg:h-full bg-canvas p-4 space-y-4 min-w-0 min-h-0 overflow-y-auto vg-scroll"
+      >
+        {!lastResult && !submitting && (
+          <div className="space-y-4">
+            {/* Idle 3-stage pipeline schematic */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-border-default border border-border-default rounded-md overflow-hidden">
+              {[
+                { label: '01 FAST GUARD', desc: 'RBAC, Base64 unwrap, PII/secret scan & caps' },
+                { label: '02 SHADOW TWIN', desc: 'In-memory blast radius, lineage & taint graph' },
+                { label: '03 SEMANTIC JUDGE', desc: 'Tighten-only intent & injection assessment' },
+              ].map((s) => (
+                <div key={s.label} className="bg-panel p-3 space-y-1.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] text-text-secondary tracking-wider uppercase truncate">
+                      {s.label}
+                    </span>
+                    <span className="font-mono text-[10px] text-text-muted">—</span>
+                  </div>
+                  <div className="font-mono text-[11px] text-text-muted uppercase tracking-wider">
+                    STANDBY
+                  </div>
+                  <p className="text-[11px] text-text-muted leading-snug">{s.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Ready panel */}
+            <div className="border border-border-default bg-panel rounded-md p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <ShieldCheck size={15} strokeWidth={1.5} className="text-text-secondary shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="text-sm font-medium text-text-primary">
+                    Pipeline Armed — Ready to Intercept
+                  </h2>
+                  <p className="text-xs text-text-secondary mt-0.5 leading-relaxed">
+                    Loaded <span className="font-mono text-text-primary">{activePreset?.tag ?? 'CUSTOM'}</span>{' '}
+                    ({actorRole} → <span className="font-mono text-text-primary">{toolName}</span>).
+                    Execute pre-flight verification to measure blast radius and mint or deny an HMAC permit.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!jsonValidation.valid || submitting || state.tamperSimulationActive}
+                onClick={() => void handleSubmit()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                <Play size={14} strokeWidth={1.5} />
+                <span>Run Verification</span>
+              </button>
+            </div>
+
+            {/* Preview blast radius cells */}
+            <div className="border border-border-default bg-panel rounded-md overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-border-default flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+                  Shadow Twin Blast Radius
+                </span>
+                <span className="font-mono text-[10px] text-text-muted">AWAITING DRY-RUN</span>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border-default">
+                {['Rows Affected', 'PII Columns', 'External Egress', 'Financial Exposure'].map((label) => (
+                  <div key={label} className="bg-surface p-3">
+                    <div className="text-[10px] font-mono uppercase text-text-secondary">{label}</div>
+                    <div className="font-mono text-sm text-text-muted mt-1">—</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {submitting && !lastResult && (
+          <div className="space-y-3" aria-busy="true">
+            <div className="h-16 bg-panel border border-border-default rounded-md" />
+            <div className="h-24 bg-panel border border-border-default rounded-md" />
+            <div className="h-32 bg-panel border border-border-default rounded-md" />
+          </div>
+        )}
+
+        {lastResult && (
+          <div className="space-y-4">
+            {ranSaferNote && (
+              <div className="border border-approve-border bg-approve-fill rounded-md px-3 py-2 text-xs text-approve-text">
+                {ranSaferNote}
+              </div>
+            )}
+
+            {/* 1. 3-stage pipeline strip */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-px bg-border-default border border-border-default rounded-md overflow-hidden">
+              {lastResult.stages.map((stage, idx) => {
+                const label =
+                  stage.stage === 'FAST_GUARD'
+                    ? '01 FAST GUARD'
+                    : stage.stage === 'SHADOW_TWIN'
+                      ? '02 SHADOW TWIN'
+                      : '03 SEMANTIC JUDGE';
+                const statusColor =
+                  stage.status === 'PASSED'
+                    ? 'text-approve-text'
+                    : stage.status === 'FLAGGED'
+                      ? 'text-block-text'
+                      : 'text-text-muted';
+                return (
+                  <div key={stage.stage} className="bg-panel p-3 space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] text-text-secondary tracking-wider uppercase truncate">
+                        {label}
+                      </span>
+                      <span className="font-mono text-[10px] tabular-nums text-text-muted shrink-0">
+                        {stage.latencyMs.toFixed(2)}ms
+                      </span>
+                    </div>
+                    <div className={`flex items-center gap-1.5 text-xs font-mono font-medium ${statusColor}`}>
+                      {stage.status === 'PASSED' ? (
+                        <CheckCircle2 size={14} strokeWidth={1.5} />
+                      ) : stage.status === 'FLAGGED' ? (
+                        <ShieldX size={14} strokeWidth={1.5} />
+                      ) : (
+                        <SkipForward size={14} strokeWidth={1.5} />
+                      )}
+                      <span>{stage.status}</span>
+                    </div>
+                    <p className="text-[11px] text-text-muted line-clamp-2 leading-snug">
+                      {stage.findings[0] ?? `Stage ${idx + 1} completed with no findings.`}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* 2. Verdict badge + 10-segment risk bar + explanation */}
+            <div
+              role="status"
+              aria-live="polite"
+              className="border border-border-default bg-panel rounded-md p-4 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <VerdictBadge verdict={lastResult.verdict} size="lg" />
+                  <RiskBar score={lastResult.riskScore} verdict={lastResult.verdict} />
+                  {lastResult.owaspTag !== 'NONE' && (
+                    <span className="px-2 py-0.5 text-[11px] font-mono rounded-sm border border-border-strong bg-surface text-text-primary">
+                      OWASP {lastResult.owaspTag}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-text-muted">
+                  <span>{lastResult.totalLatencyMs.toFixed(2)}ms total</span>
+                  <span>·</span>
+                  <span className="text-text-secondary">{lastResult.judgeMode}</span>
+                </div>
+              </div>
+
+              <p className="text-xs text-text-primary leading-relaxed">{lastResult.explanation}</p>
+
+              {lastResult.violatedPolicies.length > 0 && (
+                <div className="border-t border-border-subtle pt-2.5 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-secondary">
+                    Triggered Policies ({lastResult.violatedPolicies.length})
+                  </div>
+                  {lastResult.violatedPolicies.map((pol) => (
+                    <div
+                      key={pol.id}
+                      className="flex flex-wrap items-baseline gap-2 text-xs bg-surface border border-border-default rounded-sm px-2.5 py-1.5"
+                    >
+                      <span className="font-mono text-[11px] text-text-primary font-semibold">
+                        {pol.id}
+                      </span>
+                      <span className="text-text-secondary font-medium">{pol.name}:</span>
+                      <span className="text-text-secondary">{pol.reason}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 3. 4-cell Shadow Blast Radius grid */}
+            <div className="border border-border-default bg-panel rounded-md overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-border-default flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+                  Shadow Twin Blast Radius
+                </span>
+                <span className="font-mono text-[10px] text-text-muted">
+                  {lastResult.shadowImpact.reversibility}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border-default">
+                <div className="bg-surface p-3">
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">Rows Affected</div>
+                  <div className="font-mono tabular-nums text-sm font-semibold text-text-primary mt-1">
+                    {lastResult.shadowImpact.rowsAffected}
+                    {lastResult.shadowImpact.tableSize ? (
+                      <span className="text-[11px] text-text-secondary font-normal ml-1">
+                        /{lastResult.shadowImpact.tableSize} (
+                        {((lastResult.shadowImpact.rowsAffected / lastResult.shadowImpact.tableSize) * 100).toFixed(0)}%)
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="bg-surface p-3 min-w-0">
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">PII Columns</div>
+                  <div className="font-mono text-xs text-text-primary mt-1 truncate">
+                    {lastResult.shadowImpact.piiColumnsExposed.length > 0
+                      ? lastResult.shadowImpact.piiColumnsExposed.join(', ')
+                      : 'None'}
+                  </div>
+                </div>
+                <div className="bg-surface p-3 min-w-0">
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">External Egress</div>
+                  <div
+                    className="font-mono text-xs text-text-primary mt-1 truncate"
+                    title={lastResult.shadowImpact.externalDestinations.join(', ')}
+                  >
+                    {lastResult.shadowImpact.externalDestinations.length > 0
+                      ? lastResult.shadowImpact.externalDestinations.join(', ')
+                      : 'Internal only'}
+                  </div>
+                </div>
+                <div className="bg-surface p-3">
+                  <div className="text-[10px] font-mono uppercase text-text-secondary">Financial Exposure</div>
+                  <div className="font-mono tabular-nums text-sm font-semibold text-text-primary mt-1">
+                    ${lastResult.shadowImpact.financialExposureUsd.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+              <div className="px-3.5 py-2 border-t border-border-default text-xs text-text-secondary">
+                {lastResult.shadowImpact.summary}
+              </div>
+            </div>
+
+            {/* 4. Trust-Source Lineage & Taint bar */}
+            <div className="border border-border-default bg-panel rounded-md px-3.5 py-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-mono">
+              <div className="flex items-center gap-1.5">
+                <span className="text-text-muted uppercase">Untrusted Origin:</span>
+                <span
+                  className={
+                    lastResult.provenance.untrustedOriginDetected
+                      ? 'text-block-text font-semibold'
+                      : 'text-approve-text'
+                  }
+                >
+                  {lastResult.provenance.untrustedOriginDetected ? 'DETECTED' : 'CLEAN'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-text-muted uppercase">Tainted Args:</span>
+                <span className="text-text-primary">
+                  {lastResult.provenance.taintedArgs.length > 0
+                    ? lastResult.provenance.taintedArgs.join(', ')
+                    : 'none'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-text-muted uppercase">Active Taints:</span>
+                <span
+                  className={
+                    lastResult.provenance.activeSessionTaints.length > 0
+                      ? 'text-escalate-text'
+                      : 'text-text-secondary'
+                  }
+                >
+                  {lastResult.provenance.activeSessionTaints.length > 0
+                    ? lastResult.provenance.activeSessionTaints.join(', ')
+                    : 'none'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-text-muted uppercase">Added Taints:</span>
+                <span
+                  className={
+                    lastResult.provenance.newTaintsAdded.length > 0
+                      ? 'text-modify-text'
+                      : 'text-text-secondary'
+                  }
+                >
+                  {lastResult.provenance.newTaintsAdded.length > 0
+                    ? lastResult.provenance.newTaintsAdded.join(', ')
+                    : 'none'}
+                </span>
+              </div>
+            </div>
+
+            {/* 5. Resolution Module */}
+            {lastResult.verdict === 'MODIFY' && lastResult.payloadDiff && lastResult.payloadDiff.length > 0 && (
+              <div className="border border-modify-border bg-panel rounded-md overflow-hidden">
+                <div className="px-3.5 py-2 border-b border-border-default flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-modify-text">
+                    Auto-Sanitized Payload Diff ({lastResult.payloadDiff.length})
+                  </span>
+                  <span className="text-[11px] text-text-muted">Objective: {lastEffectiveObjective}</span>
+                </div>
+                <div className="p-3.5 space-y-3">
+                  {lastResult.payloadDiff.map((line, idx) => (
+                    <div key={`${line.path}-${idx}`} className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono text-text-primary">{line.path}</span>
+                        <span className="text-text-muted">{line.reason}</span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 font-mono text-xs">
+                        <div className="bg-diff-del-fill text-diff-del-text border-l-2 border-l-block-text px-2.5 py-1.5 rounded-sm break-all">
+                          - {line.before}
+                        </div>
+                        <div className="bg-diff-add-fill text-diff-add-text border-l-2 border-l-approve-text px-2.5 py-1.5 rounded-sm break-all">
+                          + {line.after}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(lastResult.verdict === 'APPROVE' || lastResult.verdict === 'MODIFY') &&
+              lastResult.permit &&
+              lastEffectiveTool &&
+              lastEffectiveArgs && (
+                <PermitPanel
+                  permit={lastResult.permit}
+                  toolName={lastEffectiveTool}
+                  approvedArgs={lastEffectiveArgs}
+                  onRerun={() => void handleSubmit()}
+                  rerunDisabled={submitting || !jsonValidation.valid}
+                />
+              )}
+
+            {lastResult.verdict === 'BLOCK' && lastResult.saferAlternative && (
+              <div className="border border-border-default bg-panel rounded-md p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                      Safer Executable Alternative
+                    </div>
+                    <h3 className="text-xs font-semibold text-text-primary mt-0.5">
+                      {lastResult.saferAlternative.label}{' '}
+                      <span className="font-mono text-text-muted font-normal">
+                        ({lastResult.saferAlternative.toolName})
+                      </span>
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting || state.tamperSimulationActive}
+                    onClick={() => void handleRunSaferAlternative()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+                  >
+                    <span>Run Safer Alternative</span>
+                    <ArrowRight size={14} strokeWidth={1.5} />
+                  </button>
+                </div>
+                <p className="text-xs text-text-secondary">
+                  {lastResult.saferAlternative.description}
+                </p>
+                <pre className="bg-canvas border border-border-default rounded-md p-2.5 text-[11px] font-mono text-text-primary overflow-x-auto vg-scroll">
+                  <code>{JSON.stringify(lastResult.saferAlternative.safeArgs, null, 2)}</code>
+                </pre>
+              </div>
+            )}
+
+            {lastResult.verdict === 'ESCALATE' && (
+              <div className="border border-escalate-border bg-escalate-fill rounded-md p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle size={15} strokeWidth={1.5} className="text-escalate-text shrink-0 mt-0.5" />
+                  <div>
+                    <div className="text-xs font-semibold text-escalate-text">
+                      No permit issued — queued for human approval
+                    </div>
+                    <p className="text-[11px] text-text-secondary mt-0.5">
+                      Ticket:{' '}
+                      <span className="font-mono text-text-primary">
+                        {formatShortHash(lastResult.approvalRequestId ?? lastApproval?.id ?? 'pending')}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (lastApproval) setSelectedApprovalId(lastApproval.id);
+                    setActiveView('approvals');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-escalate-border bg-panel text-escalate-text hover:border-escalate-text cursor-pointer"
+                >
+                  <span>Open in Approval Queue</span>
+                  <ArrowRight size={14} strokeWidth={1.5} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+node_modules
+.next
+out
+build
+coverage
+.env*
+!.env.example
+VeriGate_Phase*.md
+playwright-report
+test-results
+.pw-tmp
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts

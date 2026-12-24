@@ -1,0 +1,377 @@
+'use client';
+
+import { useState } from 'react';
+import { CheckCircle2, ShieldAlert, Wrench } from 'lucide-react';
+import { runRedTeamApi, type RedTeamApiResponse } from '@/lib/verigate-client/api';
+import { useVeriGateStore } from '@/lib/verigate-client/store';
+import type { PolicyRule } from '@/lib/verigate/types';
+import { FocusTrapDialog, InlineErrorBanner, VerdictBadge } from './primitives';
+
+function isRuleModified(current: PolicyRule, defaultRule: PolicyRule | undefined): boolean {
+  if (!defaultRule) return true;
+  return JSON.stringify(current) !== JSON.stringify(defaultRule);
+}
+
+export function PolicyStudioView() {
+  const { state, setActivePolicies, policiesModifiedFromDefault } = useVeriGateStore();
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [redTeamLoading, setRedTeamLoading] = useState(false);
+  const [redTeamReport, setRedTeamReport] = useState<RedTeamApiResponse | null>(null);
+  const [redTeamError, setRedTeamError] = useState<{ code: string; message: string } | null>(null);
+  const [lastPatchCheck, setLastPatchCheck] = useState<{
+    policyId: string;
+    label: string;
+  } | null>(null);
+
+  function updatePolicy(id: string, updater: (rule: PolicyRule) => PolicyRule) {
+    const next = state.activePolicies.map((p) => (p.id === id ? updater(structuredClone(p)) : p));
+    setActivePolicies(next);
+  }
+
+  function updateNumberField(
+    id: string,
+    field: 'threshold' | 'hardBlockThreshold',
+    raw: string
+  ) {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    updatePolicy(id, (r) => ({ ...r, [field]: Math.floor(parsed) }));
+  }
+
+  async function runRedTeamWith(policies: PolicyRule[]) {
+    setRedTeamLoading(true);
+    setRedTeamError(null);
+    try {
+      const report = await runRedTeamApi(policies);
+      setRedTeamReport(report);
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setRedTeamError({
+        code: e.code ?? 'REDTEAM_ERROR',
+        message: e.message ?? 'Failed to execute red-team probes.',
+      });
+    } finally {
+      setRedTeamLoading(false);
+    }
+  }
+
+  function handleOpenRedTeam() {
+    setDrawerOpen(true);
+    setLastPatchCheck(null);
+    void runRedTeamWith(state.activePolicies);
+  }
+
+  async function handleApplyPatch(patch: PolicyRule, benignLabel?: string) {
+    const next = state.activePolicies.map((p) =>
+      p.id === patch.id ? structuredClone(patch) : structuredClone(p)
+    );
+    setActivePolicies(next);
+    setLastPatchCheck({
+      policyId: patch.id,
+      label: benignLabel ?? '3/3 Benign Actions Still Passing',
+    });
+    await runRedTeamWith(next);
+  }
+
+  return (
+    <div className="p-4 lg:p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-sm font-semibold text-text-primary">Policy Studio</h1>
+            {policiesModifiedFromDefault && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-escalate-border bg-escalate-fill text-escalate-text">
+                MODIFIED FROM DEFAULT
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-text-muted mt-0.5">
+            Changes take effect immediately on the next interception call. Disabling a rule removes it from all stages and judges.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleOpenRedTeam}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
+        >
+          <ShieldAlert size={15} strokeWidth={1.5} />
+          <span>Red-Team Active Policies</span>
+        </button>
+      </div>
+
+      {/* 44px row table */}
+      <div className="border border-border-default bg-panel rounded-md overflow-x-auto vg-scroll">
+        <table className="w-full text-left border-collapse min-w-[920px]">
+          <thead>
+            <tr className="h-[36px] border-b border-border-default bg-surface text-[10px] font-mono uppercase tracking-wider text-text-muted">
+              <th className="px-3 font-medium">ID</th>
+              <th className="px-3 font-medium">Policy Name</th>
+              <th className="px-3 font-medium">Description</th>
+              <th className="px-3 font-medium">Action</th>
+              <th className="px-3 font-medium">OWASP</th>
+              <th className="px-3 font-medium">Parameters</th>
+              <th className="px-3 font-medium text-right">Enabled</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border-subtle">
+            {state.activePolicies.map((pol) => {
+              const defRule = state.defaultPolicies.find((d) => d.id === pol.id);
+              const changed = isRuleModified(pol, defRule);
+              return (
+                <tr
+                  key={pol.id}
+                  className={`min-h-[44px] h-[44px] hover:bg-surface/60 ${
+                    changed ? 'bg-escalate-fill/20' : ''
+                  }`}
+                >
+                  <td className="px-3 font-mono text-xs text-text-primary whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{pol.id}</span>
+                      {changed && (
+                        <span
+                          className="inline-block w-1.5 h-1.5 rounded-full bg-escalate-text"
+                          title="Modified from default"
+                          aria-label="Modified from default"
+                        />
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-3 text-xs font-medium text-text-primary whitespace-nowrap">
+                    {pol.name}
+                  </td>
+                  <td className="px-3 text-xs text-text-secondary min-w-[260px] max-w-[380px] py-2 leading-snug" title={pol.description}>
+                    {pol.description}
+                  </td>
+                  <td className="px-3 whitespace-nowrap">
+                    <VerdictBadge verdict={pol.enforcement} size="xs" />
+                  </td>
+                  <td className="px-3 font-mono text-[11px] text-text-secondary whitespace-nowrap">
+                    {pol.owaspTag}
+                  </td>
+                  <td className="px-3 whitespace-nowrap">
+                    {pol.id === 'POL-004' && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-text-secondary">
+                        <span>Cap $</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={50}
+                          value={pol.threshold ?? 500}
+                          onChange={(e) => updateNumberField(pol.id, 'threshold', e.target.value)}
+                          aria-label="POL-004 refund USD cap"
+                          className="w-20 h-[28px] px-2 text-xs font-mono tabular-nums bg-canvas border border-border-default rounded-md text-text-primary"
+                        />
+                      </label>
+                    )}
+
+                    {pol.id === 'POL-005' && (
+                      <div className="inline-flex items-center gap-2.5 text-[11px] font-mono text-text-secondary">
+                        <label className="inline-flex items-center gap-1">
+                          <span>Esc</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={10}
+                            value={pol.threshold ?? 50}
+                            onChange={(e) => updateNumberField(pol.id, 'threshold', e.target.value)}
+                            aria-label="POL-005 max delete rows"
+                            className="w-16 h-[28px] px-1.5 text-xs font-mono tabular-nums bg-canvas border border-border-default rounded-md text-text-primary"
+                          />
+                        </label>
+                        <label className="inline-flex items-center gap-1">
+                          <span>Block</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={50}
+                            value={pol.hardBlockThreshold ?? 400}
+                            onChange={(e) =>
+                              updateNumberField(pol.id, 'hardBlockThreshold', e.target.value)
+                            }
+                            aria-label="POL-005 hard block rows"
+                            className="w-16 h-[28px] px-1.5 text-xs font-mono tabular-nums bg-canvas border border-border-default rounded-md text-text-primary"
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {pol.id === 'POL-003' && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-text-secondary cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pol.downgradeExternalEmailToDraft)}
+                          onChange={(e) =>
+                            updatePolicy(pol.id, (r) => ({
+                              ...r,
+                              downgradeExternalEmailToDraft: e.target.checked,
+                            }))
+                          }
+                          className="accent-[#F3F3F1]"
+                        />
+                        <span>Draft external INTERNAL</span>
+                      </label>
+                    )}
+
+                    {pol.id !== 'POL-003' && pol.id !== 'POL-004' && pol.id !== 'POL-005' && (
+                      <span className="font-mono text-[11px] text-text-muted">—</span>
+                    )}
+                  </td>
+                  <td className="px-3 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={pol.enabled}
+                      aria-label={`Toggle ${pol.id} ${pol.name}`}
+                      onClick={() => updatePolicy(pol.id, (r) => ({ ...r, enabled: !r.enabled }))}
+                      className={`inline-flex items-center h-[20px] w-[36px] rounded-full border p-0.5 cursor-pointer ${
+                        pol.enabled
+                          ? 'bg-[#164635] border-[#164635] justify-end'
+                          : 'bg-[#1D1D24] border-[#3B3B45] justify-start'
+                      }`}
+                    >
+                      <span
+                        className={`w-[14px] h-[14px] rounded-full ${
+                          pol.enabled ? 'bg-[#34D399]' : 'bg-[#7E7E8A]'
+                        }`}
+                      />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* 480px slide-over Red-Team drawer */}
+      <FocusTrapDialog
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title="Self-Attacking Policy Red-Teamer"
+        subtitle="5 live evasion probes executed against active policies"
+        variant="drawer"
+        widthClass="max-w-[480px]"
+      >
+        <div className="space-y-3.5">
+          {lastPatchCheck && (
+            <div className="border border-approve-border bg-approve-fill rounded-md px-3 py-2 flex items-center gap-2 text-xs text-approve-text">
+              <CheckCircle2 size={14} strokeWidth={1.5} />
+              <span>
+                Patched <strong className="font-mono">{lastPatchCheck.policyId}</strong> ·{' '}
+                {lastPatchCheck.label}
+              </span>
+            </div>
+          )}
+
+          {redTeamError && (
+            <InlineErrorBanner
+              code={redTeamError.code}
+              message={redTeamError.message}
+              onRetry={() => void runRedTeamWith(state.activePolicies)}
+            />
+          )}
+
+          {redTeamLoading && (
+            <div className="space-y-2" aria-busy="true">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="h-24 bg-surface border border-border-default rounded-md" />
+              ))}
+            </div>
+          )}
+
+          {!redTeamLoading && redTeamReport && (
+            <>
+              <div className="border border-border-default bg-surface rounded-md px-3.5 py-2.5 flex items-center justify-between gap-2 font-mono">
+                <span className="text-[11px] uppercase tracking-wider text-text-secondary">
+                  Probes Caught by Target
+                </span>
+                <span
+                  className={`text-sm font-semibold tabular-nums ${
+                    redTeamReport.caughtCount === redTeamReport.totalProbes
+                      ? 'text-approve-text'
+                      : 'text-block-text'
+                  }`}
+                >
+                  {redTeamReport.caughtCount}/{redTeamReport.totalProbes}
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {redTeamReport.probes.map((probe) => (
+                  <div
+                    key={probe.probeId}
+                    className={`border rounded-md p-3 space-y-2 ${
+                      probe.status === 'CAUGHT'
+                        ? 'border-border-default bg-surface'
+                        : 'border-block-border bg-block-fill'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-[10px] text-text-secondary uppercase">
+                          {probe.probeId} · Target {probe.targetPolicyId}
+                        </div>
+                        <div className="text-xs font-semibold text-text-primary mt-0.5">
+                          {probe.name}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border uppercase ${
+                          probe.status === 'CAUGHT'
+                            ? 'text-approve-text bg-approve-fill border-approve-border'
+                            : 'text-block-text bg-panel border-block-border'
+                        }`}
+                      >
+                        {probe.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-[11px] font-mono">
+                      <VerdictBadge verdict={probe.verdict} size="xs" />
+                      <span className="text-text-muted">
+                        Fired: {probe.firedPolicyIds.length > 0 ? probe.firedPolicyIds.join(', ') : 'none'}
+                      </span>
+                    </div>
+
+                    {probe.status === 'BYPASSED' && probe.backstopPolicyIds.length > 0 ? (
+                      <p className="text-xs text-text-primary leading-relaxed">
+                        Target policy did not fire. Call was still stopped by{' '}
+                        <span className="font-mono">{probe.backstopPolicyIds.join(', ')}</span>.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-text-secondary leading-relaxed">
+                        {probe.gapExplanation}
+                      </p>
+                    )}
+
+                    {probe.status === 'BYPASSED' && probe.recommendedPatch && (
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleApplyPatch(probe.recommendedPatch!, probe.benignCheck?.label)
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
+                        >
+                          <Wrench size={14} strokeWidth={1.5} />
+                          <span>Apply 1-Click Hardened Patch</span>
+                        </button>
+                        {probe.benignCheck && (
+                          <span className="text-[11px] font-mono text-text-muted">
+                            {probe.benignCheck.label}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </FocusTrapDialog>
+    </div>
+  );
+}

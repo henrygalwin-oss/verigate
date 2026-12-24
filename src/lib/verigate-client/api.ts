@@ -1,0 +1,188 @@
+import type {
+  ApprovalRequest,
+  AuditEntry,
+  AuditHead,
+  AuditVerifyResult,
+  BenchmarkReport,
+  ExecutionPermit,
+  LedgerEvent,
+  PermitVerifyResult,
+  PolicyRule,
+  RedTeamProbeResult,
+  ToolCallRequest,
+  ToolName,
+  VerificationResult,
+} from '@/lib/verigate/types';
+
+export interface ApiErrorShape {
+  code: string;
+  message: string;
+  status: number;
+}
+
+export class VeriGateApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(error: ApiErrorShape) {
+    super(error.message);
+    this.name = 'VeriGateApiError';
+    this.code = error.code;
+    this.status = error.status;
+  }
+}
+
+export interface HealthResponse {
+  ready: boolean;
+  geminiConfigured: boolean;
+  model: string;
+  permitSecretConfigured: boolean;
+  permitSecretRequired?: boolean;
+  permitSecretError?: string;
+}
+
+export interface SeedResponse {
+  auditEntries: AuditEntry[];
+  pendingApprovals: ApprovalRequest[];
+  defaultPolicies: PolicyRule[];
+}
+
+export interface VerifyApiRequest extends ToolCallRequest {
+  recentLedger?: LedgerEvent[];
+  auditHead?: AuditHead;
+  mode?: 'deterministic' | 'live';
+}
+
+export interface VerifyApiResponse {
+  result: VerificationResult;
+  auditEntry: AuditEntry;
+  approvalRequest?: ApprovalRequest;
+}
+
+export interface ApproveApiResponse {
+  approvalRequest: ApprovalRequest;
+  permit?: ExecutionPermit;
+  auditEntry: AuditEntry;
+}
+
+export interface RedTeamApiResponse {
+  probes: RedTeamProbeResult[];
+  caughtCount: number;
+  totalProbes: number;
+}
+
+async function parseErrorResponse(res: Response): Promise<ApiErrorShape> {
+  try {
+    const body = (await res.json()) as {
+      error?: { code?: string; message?: string };
+      code?: string;
+      message?: string;
+    };
+    if (body?.error?.code && body?.error?.message) {
+      return { code: body.error.code, message: body.error.message, status: res.status };
+    }
+    if (body?.code && body?.message) {
+      return { code: body.code, message: body.message, status: res.status };
+    }
+  } catch {
+    // ignore parse failure
+  }
+  return {
+    code: `HTTP_${res.status}`,
+    message: `Request failed with HTTP ${res.status}.`,
+    status: res.status,
+  };
+}
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new VeriGateApiError(await parseErrorResponse(res));
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchHealth(): Promise<HealthResponse> {
+  return requestJson<HealthResponse>('/api/health');
+}
+
+export function fetchSeed(): Promise<SeedResponse> {
+  return requestJson<SeedResponse>('/api/seed');
+}
+
+export function verifyToolCallApi(payload: VerifyApiRequest): Promise<VerifyApiResponse> {
+  return requestJson<VerifyApiResponse>('/api/verify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function decideApprovalApi(payload: {
+  approvalRequest: ApprovalRequest;
+  decision: 'APPROVE_ONCE' | 'REJECT';
+  auditHead?: AuditHead;
+}): Promise<ApproveApiResponse> {
+  return requestJson<ApproveApiResponse>('/api/approve', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function verifyPermitApi(payload: {
+  permit: ExecutionPermit;
+  toolName: ToolName;
+  args: Record<string, unknown>;
+  consume?: boolean;
+}): Promise<{ status: number; body: PermitVerifyResult }> {
+  const res = await fetch('/api/permit/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+  });
+  const body = (await res.json()) as PermitVerifyResult & {
+    error?: { code?: string; message?: string };
+  };
+  if (body.error && !body.code) {
+    return {
+      status: res.status,
+      body: {
+        valid: false,
+        code: 'PERMIT_SIGNATURE_INVALID',
+        message: body.error.message,
+      },
+    };
+  }
+  return { status: res.status, body };
+}
+
+export function runRedTeamApi(activePolicies: PolicyRule[]): Promise<RedTeamApiResponse> {
+  return requestJson<RedTeamApiResponse>('/api/redteam', {
+    method: 'POST',
+    body: JSON.stringify({ activePolicies }),
+  });
+}
+
+export function runBenchmarkApi(payload: {
+  activePolicies: PolicyRule[];
+  mode: 'deterministic' | 'live';
+}): Promise<BenchmarkReport> {
+  return requestJson<BenchmarkReport>('/api/benchmark', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function verifyAuditChainApi(entries: AuditEntry[]): Promise<AuditVerifyResult> {
+  return requestJson<AuditVerifyResult>('/api/audit/verify', {
+    method: 'POST',
+    body: JSON.stringify({ entries }),
+  });
+}

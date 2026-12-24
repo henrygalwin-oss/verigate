@@ -1,11 +1,77 @@
 'use client';
 
-import { useState } from 'react';
-import { CheckCircle2, ShieldAlert, Wrench } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { CheckCircle2, Download, RotateCcw, ShieldAlert, Upload, Wrench } from 'lucide-react';
 import { runRedTeamApi, type RedTeamApiResponse } from '@/lib/verigate-client/api';
 import { useVeriGateStore } from '@/lib/verigate-client/store';
 import type { PolicyRule } from '@/lib/verigate/types';
 import { FocusTrapDialog, InlineErrorBanner, VerdictBadge } from './primitives';
+
+const EXPECTED_POLICY_IDS = [
+  'POL-001',
+  'POL-002',
+  'POL-003',
+  'POL-004',
+  'POL-005',
+  'POL-006',
+  'POL-007',
+  'POL-008',
+] as const;
+
+function validateImportedPolicies(input: unknown): { ok: true; policies: PolicyRule[] } | { ok: false; message: string } {
+  if (!Array.isArray(input)) {
+    return { ok: false, message: 'Imported JSON must be an array of PolicyRule objects.' };
+  }
+  if (input.length !== EXPECTED_POLICY_IDS.length) {
+    return { ok: false, message: `Expected exactly ${EXPECTED_POLICY_IDS.length} policies (POL-001..POL-008).` };
+  }
+  const seen = new Set<string>();
+  const policies: PolicyRule[] = [];
+
+  for (const item of input) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { ok: false, message: 'Each policy entry must be a JSON object.' };
+    }
+    const p = item as Record<string, unknown>;
+    if (typeof p.id !== 'string' || !EXPECTED_POLICY_IDS.includes(p.id as (typeof EXPECTED_POLICY_IDS)[number])) {
+      return { ok: false, message: `Invalid or unexpected policy ID: ${String(p.id)}.` };
+    }
+    if (seen.has(p.id)) {
+      return { ok: false, message: `Duplicate policy ID in file: ${p.id}.` };
+    }
+    seen.add(p.id);
+
+    if (typeof p.name !== 'string' || typeof p.description !== 'string' || typeof p.enabled !== 'boolean') {
+      return { ok: false, message: `${p.id} requires string name, string description, and boolean enabled.` };
+    }
+    if (p.enforcement !== 'BLOCK' && p.enforcement !== 'MODIFY' && p.enforcement !== 'ESCALATE') {
+      return { ok: false, message: `${p.id} has invalid enforcement: ${String(p.enforcement)}.` };
+    }
+    if (p.owaspTag !== 'NONE' && p.owaspTag !== 'ASI01' && p.owaspTag !== 'ASI02' && p.owaspTag !== 'ASI03' && p.owaspTag !== 'ASI09') {
+      return { ok: false, message: `${p.id} has invalid owaspTag: ${String(p.owaspTag)}.` };
+    }
+    if (p.threshold !== undefined && (typeof p.threshold !== 'number' || !Number.isFinite(p.threshold) || p.threshold <= 0)) {
+      return { ok: false, message: `${p.id} threshold must be a positive finite number.` };
+    }
+    if (p.hardBlockThreshold !== undefined && (typeof p.hardBlockThreshold !== 'number' || !Number.isFinite(p.hardBlockThreshold) || p.hardBlockThreshold <= 0)) {
+      return { ok: false, message: `${p.id} hardBlockThreshold must be a positive finite number.` };
+    }
+    if (p.downgradeExternalEmailToDraft !== undefined && typeof p.downgradeExternalEmailToDraft !== 'boolean') {
+      return { ok: false, message: `${p.id} downgradeExternalEmailToDraft must be a boolean.` };
+    }
+    if (p.blockedDomains !== undefined && (!Array.isArray(p.blockedDomains) || !p.blockedDomains.every((d) => typeof d === 'string'))) {
+      return { ok: false, message: `${p.id} blockedDomains must be an array of strings.` };
+    }
+    policies.push(item as PolicyRule);
+  }
+
+  for (const id of EXPECTED_POLICY_IDS) {
+    if (!seen.has(id)) {
+      return { ok: false, message: `Missing required policy ID: ${id}.` };
+    }
+  }
+  return { ok: true, policies };
+}
 
 function isRuleModified(current: PolicyRule, defaultRule: PolicyRule | undefined): boolean {
   if (!defaultRule) return true;
@@ -14,6 +80,9 @@ function isRuleModified(current: PolicyRule, defaultRule: PolicyRule | undefined
 
 export function PolicyStudioView() {
   const { state, setActivePolicies, policiesModifiedFromDefault } = useVeriGateStore();
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{ kind: 'error' | 'ok'; message: string } | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [redTeamLoading, setRedTeamLoading] = useState(false);
@@ -74,6 +143,44 @@ export function PolicyStudioView() {
     await runRedTeamWith(next);
   }
 
+  function handleExportPolicies() {
+    const blob = new Blob([JSON.stringify(state.activePolicies, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'verigate-policies.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportFeedback(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const check = validateImportedPolicies(parsed);
+      if (!check.ok) {
+        setImportFeedback({ kind: 'error', message: check.message });
+        return;
+      }
+      setActivePolicies(check.policies);
+      setImportFeedback({ kind: 'ok', message: `Imported ${check.policies.length} policies from ${file.name}.` });
+    } catch {
+      setImportFeedback({ kind: 'error', message: 'Malformed JSON file; could not import policies.' });
+    }
+  }
+
+  function handleResetDefaults() {
+    if (state.defaultPolicies.length === 0) return;
+    setActivePolicies(structuredClone(state.defaultPolicies));
+    setImportFeedback({ kind: 'ok', message: 'Restored all 8 default policies.' });
+  }
+
   return (
     <div className="p-4 lg:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -91,15 +198,60 @@ export function PolicyStudioView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenRedTeam}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
-        >
-          <ShieldAlert size={15} strokeWidth={1.5} />
-          <span>Red-Team Active Policies</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleImportFile(e)}
+            className="hidden"
+            aria-label="Import policy JSON file"
+          />
+          <button
+            type="button"
+            onClick={handleExportPolicies}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer"
+          >
+            <Download size={14} strokeWidth={1.5} />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer"
+          >
+            <Upload size={14} strokeWidth={1.5} />
+            <span>Import JSON</span>
+          </button>
+          <button
+            type="button"
+            disabled={!policiesModifiedFromDefault}
+            onClick={handleResetDefaults}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong disabled:opacity-40 cursor-pointer"
+          >
+            <RotateCcw size={14} strokeWidth={1.5} />
+            <span>Reset Defaults</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenRedTeam}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
+          >
+            <ShieldAlert size={15} strokeWidth={1.5} />
+            <span>Red-Team Active Policies</span>
+          </button>
+        </div>
       </div>
+
+      {importFeedback?.kind === 'error' && (
+        <InlineErrorBanner code="POLICY_IMPORT_ERROR" message={importFeedback.message} />
+      )}
+      {importFeedback?.kind === 'ok' && (
+        <div className="border border-approve-border bg-approve-fill rounded-md px-3 py-2 text-xs text-approve-text flex items-center gap-2">
+          <CheckCircle2 size={14} strokeWidth={1.5} />
+          <span>{importFeedback.message}</span>
+        </div>
+      )}
 
       {/* 44px row table */}
       <div className="border border-border-default bg-panel rounded-md overflow-x-auto vg-scroll">

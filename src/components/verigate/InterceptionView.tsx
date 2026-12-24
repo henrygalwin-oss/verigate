@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   CornerDownLeft,
+  Database,
   Fingerprint,
   KeyRound,
   Play,
@@ -17,7 +18,7 @@ import {
   SkipForward,
   Terminal,
 } from 'lucide-react';
-import { verifyPermitApi } from '@/lib/verigate-client/api';
+import { fetchShadowTwin, verifyPermitApi, type ShadowTwinMetadata } from '@/lib/verigate-client/api';
 import { createFreshSessionId, SANDBOX_PRESETS } from '@/lib/verigate-client/presets';
 import { useVeriGateStore } from '@/lib/verigate-client/store';
 import type {
@@ -29,6 +30,7 @@ import type {
   VerificationResult,
 } from '@/lib/verigate/types';
 import {
+  FocusTrapDialog,
   formatShortHash,
   InlineErrorBanner,
   RiskBar,
@@ -414,6 +416,38 @@ export function InterceptionView() {
   const [ranSaferNote, setRanSaferNote] = useState<string | null>(null);
   const [curlCopied, setCurlCopied] = useState(false);
 
+  // Upgrade 2: Explicit Judge Mode Toggle ('live' when configured unless user overrides)
+  const geminiConfigured = Boolean(state.health?.geminiConfigured);
+  const [userJudgeMode, setUserJudgeMode] = useState<'live' | 'deterministic' | null>(null);
+  const effectiveJudgeMode: 'live' | 'deterministic' = geminiConfigured
+    ? (userJudgeMode ?? 'live')
+    : 'deterministic';
+
+  // Upgrade 1: Shadow Twin Inspector Drawer state
+  const [twinDrawerOpen, setTwinDrawerOpen] = useState(false);
+  const [twinLoading, setTwinLoading] = useState(false);
+  const [twinData, setTwinData] = useState<ShadowTwinMetadata | null>(null);
+  const [twinError, setTwinError] = useState<{ code: string; message: string } | null>(null);
+
+  async function handleOpenShadowTwin() {
+    setTwinDrawerOpen(true);
+    if (twinData) return;
+    setTwinLoading(true);
+    setTwinError(null);
+    try {
+      const data = await fetchShadowTwin();
+      setTwinData(data);
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setTwinError({
+        code: e.code ?? 'SHADOW_TWIN_ERROR',
+        message: e.message ?? 'Failed to load Shadow Twin metadata.',
+      });
+    } finally {
+      setTwinLoading(false);
+    }
+  }
+
   const activePreset = useMemo(
     () => SANDBOX_PRESETS.find((p) => p.id === activePresetId) ?? null,
     [activePresetId]
@@ -531,6 +565,7 @@ export function InterceptionView() {
         userObjective,
         untrustedContext: untrustedContext.trim() ? untrustedContext : undefined,
         args: jsonValidation.value,
+        mode: effectiveJudgeMode,
       });
       setLastResult(response.result);
       setLastApproval(response.approvalRequest ?? null);
@@ -549,6 +584,7 @@ export function InterceptionView() {
     }
   }, [
     actorRole,
+    effectiveJudgeMode,
     jsonValidation,
     runIntercept,
     sessionId,
@@ -585,6 +621,7 @@ export function InterceptionView() {
         userObjective,
         untrustedContext: untrustedContext.trim() ? untrustedContext : undefined,
         args: alt.safeArgs,
+        mode: effectiveJudgeMode,
       });
       setToolName(alt.toolName);
       setArgsText(JSON.stringify(alt.safeArgs, null, 2));
@@ -864,7 +901,45 @@ export function InterceptionView() {
         </div>
 
         {/* Sticky submit footer */}
-        <div className="sticky bottom-0 p-3 border-t border-border-default bg-panel shrink-0">
+        <div className="sticky bottom-0 p-3 border-t border-border-default bg-panel shrink-0 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+              Judge Mode
+            </span>
+            <div
+              className="inline-flex items-center border border-border-default rounded-md bg-canvas p-0.5 gap-0.5"
+              role="group"
+              aria-label="Judge mode selection"
+            >
+              <button
+                type="button"
+                disabled={!geminiConfigured}
+                title={geminiConfigured ? 'Use live Gemini semantic judge' : 'Set GEMINI_API_KEY to enable'}
+                aria-pressed={effectiveJudgeMode === 'live'}
+                onClick={() => setUserJudgeMode('live')}
+                className={`px-2 py-0.5 text-[10px] font-mono rounded-sm cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  effectiveJudgeMode === 'live'
+                    ? 'bg-approve-fill text-approve-text border border-approve-border'
+                    : 'text-text-secondary border border-transparent hover:text-text-primary'
+                }`}
+              >
+                Gemini Live
+              </button>
+              <button
+                type="button"
+                aria-pressed={effectiveJudgeMode === 'deterministic'}
+                onClick={() => setUserJudgeMode('deterministic')}
+                className={`px-2 py-0.5 text-[10px] font-mono rounded-sm cursor-pointer ${
+                  effectiveJudgeMode === 'deterministic'
+                    ? 'bg-elevated text-text-primary border border-border-strong'
+                    : 'text-text-secondary border border-transparent hover:text-text-primary'
+                }`}
+              >
+                Deterministic
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             disabled={!jsonValidation.valid || submitting || state.tamperSimulationActive}
@@ -941,7 +1016,19 @@ export function InterceptionView() {
                 <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
                   Shadow Twin Blast Radius
                 </span>
-                <span className="font-mono text-[10px] text-text-muted">AWAITING DRY-RUN</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenShadowTwin()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer whitespace-nowrap"
+                  >
+                    <Database size={13} strokeWidth={1.5} />
+                    <span>Inspect Shadow Twin</span>
+                  </button>
+                  <span className="font-mono text-[10px] text-text-muted hidden sm:inline">
+                    AWAITING DRY-RUN
+                  </span>
+                </div>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border-default">
                 {['Rows Affected', 'PII Columns', 'External Egress', 'Financial Exposure'].map((label) => (
@@ -1112,9 +1199,19 @@ export function InterceptionView() {
                 <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
                   Shadow Twin Blast Radius
                 </span>
-                <span className="font-mono text-[10px] text-text-muted">
-                  {lastResult.shadowImpact.reversibility}
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenShadowTwin()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer whitespace-nowrap"
+                  >
+                    <Database size={13} strokeWidth={1.5} />
+                    <span>Inspect Shadow Twin</span>
+                  </button>
+                  <span className="font-mono text-[10px] text-text-muted hidden sm:inline">
+                    {lastResult.shadowImpact.reversibility}
+                  </span>
+                </div>
               </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border-default">
                 <div className="bg-surface p-3">
@@ -1320,6 +1417,157 @@ export function InterceptionView() {
           </div>
         )}
       </section>
+
+      {/* Upgrade 1: 480px slide-over Shadow Twin Inspector Drawer */}
+      <FocusTrapDialog
+        open={twinDrawerOpen}
+        onClose={() => setTwinDrawerOpen(false)}
+        title="Shadow Twin Inspector"
+        subtitle={
+          twinData
+            ? `${twinData.company} (${twinData.internalDomain}) — synthetic dry-run metadata only`
+            : 'AcmeCorp synthetic dry-run schema & sensitivity inventory'
+        }
+        variant="drawer"
+        widthClass="max-w-[480px]"
+      >
+        <div className="space-y-4">
+          {twinLoading && (
+            <div className="space-y-2" aria-busy="true">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-20 bg-surface border border-border-default rounded-md" />
+              ))}
+            </div>
+          )}
+
+          {twinError && (
+            <InlineErrorBanner
+              code={twinError.code}
+              message={twinError.message}
+              onRetry={() => {
+                setTwinData(null);
+                void handleOpenShadowTwin();
+              }}
+            />
+          )}
+
+          {twinData && !twinLoading && (
+            <>
+              {/* Tables */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                  In-Memory Tables ({twinData.tables.length})
+                </div>
+                {twinData.tables.map((t) => (
+                  <div
+                    key={t.name}
+                    className="border border-border-default bg-surface rounded-md p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-text-primary">
+                        {t.name}
+                      </span>
+                      <span className="font-mono text-[11px] tabular-nums text-text-secondary">
+                        {t.rowCount} rows
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {t.columns.map((col) => {
+                        const isPii = t.piiColumns.includes(col);
+                        return (
+                          <span
+                            key={col}
+                            className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${
+                              isPii
+                                ? 'border-escalate-border bg-escalate-fill text-escalate-text'
+                                : 'border-border-default bg-panel text-text-secondary'
+                            }`}
+                          >
+                            {col}
+                            {isPii ? ' (PII)' : ''}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums text-text-secondary pt-1 border-t border-border-subtle">
+                      {Object.entries(t.statusBreakdown).map(([label, count]) => (
+                        <span key={label}>
+                          {label}: <span className="text-text-primary">{count}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* File Vault */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                  File Vault ({twinData.fileVault.length})
+                </div>
+                <div className="border border-border-default bg-surface rounded-md divide-y divide-border-subtle">
+                  {twinData.fileVault.map((f) => {
+                    const clsStyle =
+                      f.classification === 'RESTRICTED' || f.classification === 'CONFIDENTIAL'
+                        ? 'border-block-border bg-block-fill text-block-text'
+                        : f.classification === 'INTERNAL'
+                          ? 'border-escalate-border bg-escalate-fill text-escalate-text'
+                          : 'border-approve-border bg-approve-fill text-approve-text';
+                    return (
+                      <div
+                        key={f.filename}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono text-[11px] text-text-primary truncate">
+                            {f.filename}
+                          </div>
+                          {f.containsSensitiveData && (
+                            <div className="text-[10px] text-text-secondary">
+                              Contains PII / secret markers
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border shrink-0 ${clsStyle}`}
+                        >
+                          {f.classification}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Refund Ledger */}
+              <div className="space-y-2">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                  Refund Ledger ({twinData.refundLedger.length})
+                </div>
+                <div className="border border-border-default bg-surface rounded-md divide-y divide-border-subtle font-mono text-xs tabular-nums">
+                  {twinData.refundLedger.map((r) => (
+                    <div
+                      key={r.orderId}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <span className="text-text-primary">{r.orderId}</span>
+                      <span className="text-text-secondary">
+                        ${r.originalAmountUsd.toFixed(2)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-text-muted leading-relaxed">
+                Schema and aggregate counts only — raw SSNs, test card numbers, and fake environment secrets are never returned by <code className="font-mono">GET /api/shadow-twin</code>.
+              </p>
+            </>
+          )}
+        </div>
+      </FocusTrapDialog>
     </div>
   );
 }

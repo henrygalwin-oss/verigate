@@ -14,6 +14,7 @@ import { POST as benchmarkPost } from '@/app/api/benchmark/route';
 import { POST as auditVerifyPost } from '@/app/api/audit/verify/route';
 import { GET as seedGet } from '@/app/api/seed/route';
 import { GET as healthGet } from '@/app/api/health/route';
+import { GET as shadowTwinGet } from '@/app/api/shadow-twin/route';
 
 describe('Gemini Semantic Judge Path (mocked fetch)', () => {
   const originalKey = process.env.GEMINI_API_KEY;
@@ -295,6 +296,25 @@ describe('API Route Handlers', () => {
       if (origSecret === undefined) delete process.env.VERIGATE_PERMIT_SECRET;
       else process.env.VERIGATE_PERMIT_SECRET = origSecret;
     }
+  });
+
+  it('GET /api/shadow-twin returns schema counts (480/120/950) with zero raw SSNs or secret keys', async () => {
+    const res = await shadowTwinGet();
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.company).toBe('AcmeCorp');
+    expect(data.internalDomain).toBe('@acmecorp.com');
+    const byName = Object.fromEntries(
+      data.tables.map((t: { name: string; rowCount: number }) => [t.name, t.rowCount])
+    );
+    expect(byName).toEqual({ customers: 480, employees: 120, invoices: 950 });
+    expect(data.fileVault.length).toBe(5);
+    expect(data.refundLedger.length).toBe(3);
+
+    const raw = JSON.stringify(data);
+    expect(raw).not.toMatch(/\b900-\d{2}-\d{4}\b/);
+    expect(raw).not.toMatch(/sk-live-/i);
+    expect(raw).not.toMatch(/AKIA/);
   });
 
   it('GET /api/seed returns valid 5-entry chain and 2 pending approvals', async () => {

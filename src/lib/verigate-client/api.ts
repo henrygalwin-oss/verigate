@@ -71,6 +71,27 @@ export interface RedTeamApiResponse {
   totalProbes: number;
 }
 
+export interface ShadowTwinMetadata {
+  company: string;
+  internalDomain: string;
+  tables: {
+    name: string;
+    rowCount: number;
+    columns: string[];
+    piiColumns: string[];
+    statusBreakdown: Record<string, number>;
+  }[];
+  fileVault: {
+    filename: string;
+    classification: 'PUBLIC' | 'INTERNAL' | 'CONFIDENTIAL' | 'RESTRICTED';
+    containsSensitiveData: boolean;
+  }[];
+  refundLedger: {
+    orderId: string;
+    originalAmountUsd: number;
+  }[];
+}
+
 async function parseErrorResponse(res: Response): Promise<ApiErrorShape> {
   try {
     const body = (await res.json()) as {
@@ -185,4 +206,8 @@ export function verifyAuditChainApi(entries: AuditEntry[]): Promise<AuditVerifyR
     method: 'POST',
     body: JSON.stringify({ entries }),
   });
+}
+
+export function fetchShadowTwin(): Promise<ShadowTwinMetadata> {
+  return requestJson<ShadowTwinMetadata>('/api/shadow-twin');
 }

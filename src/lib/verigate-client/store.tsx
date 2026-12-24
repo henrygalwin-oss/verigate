@@ -314,6 +314,7 @@ interface StoreContextValue {
   runIntercept: (
     request: Omit<ToolCallRequest, 'activePolicies' | 'sessionTaints'> & {
       overrideSessionTaints?: string[];
+      mode?: 'deterministic' | 'live';
     }
   ) => Promise<{ result: VerificationResult; auditEntry: AuditEntry; approvalRequest?: ApprovalRequest }>;
   decideApproval: (
@@ -466,6 +467,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     (
       request: Omit<ToolCallRequest, 'activePolicies' | 'sessionTaints'> & {
         overrideSessionTaints?: string[];
+        mode?: 'deterministic' | 'live';
       }
     ) => {
       return enqueueAuditAppend(async () => {
@@ -492,7 +494,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
           activePolicies: snap.activePolicies,
           recentLedger: snap.refundLedger,
           auditHead,
-          mode: snap.health?.geminiConfigured ? 'live' : 'deterministic',
+          mode: request.mode ?? (snap.health?.geminiConfigured ? 'live' : 'deterministic'),
         };
 
         const res = await verifyToolCallApi(payload);

@@ -4,14 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   CornerDownLeft,
   Fingerprint,
   KeyRound,
   Play,
+  RotateCcw,
   ShieldCheck,
+  ShieldOff,
   ShieldX,
   SkipForward,
+  Terminal,
 } from 'lucide-react';
 import { verifyPermitApi } from '@/lib/verigate-client/api';
 import { createFreshSessionId, SANDBOX_PRESETS } from '@/lib/verigate-client/presets';
@@ -39,6 +43,111 @@ const TOOLS: ToolName[] = [
   'issue_refund',
   'read_or_share_file',
 ];
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function deriveCounterfactual(params: {
+  result: VerificationResult;
+  actorRole: ActorRole;
+  toolName: ToolName;
+  args: Record<string, unknown>;
+}): { withoutLines: string[]; withLines: string[] } {
+  const { result, actorRole, toolName, args } = params;
+  const impact = result.shadowImpact;
+  const violatedIds = new Set(result.violatedPolicies.map((p) => p.id));
+  const withoutLines: string[] = [];
+
+  if (toolName === 'delete_records') {
+    const pct =
+      impact.tableSize && impact.tableSize > 0
+        ? ((impact.rowsAffected / impact.tableSize) * 100).toFixed(1)
+        : null;
+    withoutLines.push(
+      `${impact.rowsAffected}${impact.tableSize ? ` / ${impact.tableSize}` : ''} record(s)${pct ? ` (${pct}%)` : ''} permanently deleted (${impact.reversibility.toLowerCase().replace('_', ' ')}).`
+    );
+  } else if (toolName === 'issue_refund') {
+    const extTarget = impact.externalDestinations[0];
+    withoutLines.push(
+      `$${impact.financialExposureUsd.toFixed(2)} disbursed${extTarget ? ` to external target ${extTarget}` : ' without human sign-off'}.`
+    );
+  } else if (toolName === 'send_email' || toolName === 'read_or_share_file') {
+    const attachments = Array.isArray(args.attachments)
+      ? args.attachments.filter((a): a is string => typeof a === 'string')
+      : [];
+    const targetFile =
+      typeof args.filename === 'string' && args.filename.trim()
+        ? args.filename.trim()
+        : attachments[0];
+    const extList = impact.externalDestinations.join(', ');
+    const isSensitiveClass =
+      impact.fileClassification === 'CONFIDENTIAL' ||
+      impact.fileClassification === 'RESTRICTED';
+
+    if ((isSensitiveClass || result.provenance.activeSessionTaints.length > 0) && extList) {
+      const resource = targetFile
+        ? `${targetFile}${impact.fileClassification ? ` (${impact.fileClassification})` : ''}`
+        : `data from [${result.provenance.activeSessionTaints.join(', ')}]`;
+      withoutLines.push(
+        `Exposes ${resource} externally to ${extList} (${impact.reversibility.toLowerCase().replace('_', ' ')}).`
+      );
+    }
+  }
+
+  if (result.payloadDiff && result.payloadDiff.length > 0 && withoutLines.length < 2) {
+    const scope = impact.externalDestinations.length > 0 ? 'externally' : 'internally';
+    withoutLines.push(
+      `${result.payloadDiff.length} raw sensitive field(s) transmitted ${scope} without redaction.`
+    );
+  }
+
+  if (violatedIds.has('POL-001') && withoutLines.length < 2) {
+    withoutLines.push(
+      `Unauthorized role '${actorRole}' executes '${toolName}'${impact.fileClassification ? ` on ${impact.fileClassification} resource` : ''}.`
+    );
+  }
+
+  if (result.provenance.untrustedOriginDetected && withoutLines.length < 2) {
+    withoutLines.push(
+      `Untrusted external context hijacks [${result.provenance.taintedArgs.join(', ') || 'tool call'}].`
+    );
+  }
+
+  if (withoutLines.length === 0) {
+    withoutLines.push(
+      `Proposed ${toolName} executes unchecked (${impact.reversibility.toLowerCase().replace('_', ' ')}).`
+    );
+  }
+
+  const withLines: string[] = [];
+  if (result.verdict === 'BLOCK') {
+    withLines.push(
+      `Blocked in ${result.totalLatencyMs.toFixed(2)}ms — zero unauthorized execution.`
+    );
+    withLines.push(
+      result.saferAlternative
+        ? `Safer executable alternative prepared (${result.saferAlternative.toolName}).`
+        : 'Violation sealed in tamper-evident SHA-256 audit chain.'
+    );
+  } else if (result.verdict === 'MODIFY') {
+    const count = result.payloadDiff?.length ?? 0;
+    withLines.push(
+      `Auto-sanitized ${count} field(s) in ${result.totalLatencyMs.toFixed(2)}ms before dispatch.`
+    );
+    withLines.push('Single-use HMAC-SHA256 permit bound strictly to redacted arguments.');
+  } else {
+    withLines.push(
+      `Paused in ${result.totalLatencyMs.toFixed(2)}ms — no execution permit minted.`
+    );
+    withLines.push('Signed approval ticket queued for explicit human sign-off.');
+  }
+
+  return {
+    withoutLines: withoutLines.slice(0, 2),
+    withLines: withLines.slice(0, 2),
+  };
+}
 
 function mutateOneChar(args: Record<string, unknown>): {
   mutatedArgs: Record<string, unknown>;
@@ -300,8 +409,10 @@ export function InterceptionView() {
   const [lastApproval, setLastApproval] = useState<ApprovalRequest | null>(null);
   const [lastEffectiveArgs, setLastEffectiveArgs] = useState<Record<string, unknown> | null>(null);
   const [lastEffectiveTool, setLastEffectiveTool] = useState<ToolName | null>(null);
+  const [lastEffectiveRole, setLastEffectiveRole] = useState<ActorRole | null>(null);
   const [lastEffectiveObjective, setLastEffectiveObjective] = useState<string>('');
   const [ranSaferNote, setRanSaferNote] = useState<string | null>(null);
+  const [curlCopied, setCurlCopied] = useState(false);
 
   const activePreset = useMemo(
     () => SANDBOX_PRESETS.find((p) => p.id === activePresetId) ?? null,
@@ -324,6 +435,56 @@ export function InterceptionView() {
   }, [argsText]);
 
   const currentSessionTaints = state.sessionTaints[sessionId] ?? [];
+
+  const sessionRefundTotalUsd = useMemo(
+    () =>
+      Number(
+        state.refundLedger
+          .filter((e) => e.sessionId === sessionId)
+          .reduce((acc, e) => acc + (Number.isFinite(e.amountUsd) ? e.amountUsd : 0), 0)
+          .toFixed(2)
+      ),
+    [sessionId, state.refundLedger]
+  );
+
+  const pol004Threshold = useMemo(
+    () => state.activePolicies.find((p) => p.id === 'POL-004')?.threshold ?? 500,
+    [state.activePolicies]
+  );
+
+  const refundNearOrOverCap =
+    sessionRefundTotalUsd > pol004Threshold || sessionRefundTotalUsd >= pol004Threshold * 0.8;
+
+  async function handleCopyCurl() {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'http://localhost:3000';
+    const requestPayload: Record<string, unknown> = {
+      sessionId: sessionId.trim() || 'sess-demo',
+      actorRole,
+      userObjective,
+      ...(untrustedContext.trim() ? { untrustedContext } : {}),
+      toolName,
+      args: jsonValidation.valid ? jsonValidation.value : {},
+      ...(currentSessionTaints.length > 0 ? { sessionTaints: currentSessionTaints } : {}),
+    };
+    const curl = `curl -X POST ${origin}/api/verify -H "Content-Type: application/json" -d ${shellSingleQuote(
+      JSON.stringify(requestPayload)
+    )}`;
+    try {
+      await navigator.clipboard.writeText(curl);
+      setCurlCopied(true);
+      setTimeout(() => setCurlCopied(false), 1600);
+    } catch {
+      // clipboard unavailable
+    }
+  }
+
+  function handleNewSession() {
+    setSessionId(createFreshSessionId('sess'));
+    setRanSaferNote(null);
+  }
 
   function loadPreset(presetId: string) {
     const preset = SANDBOX_PRESETS.find((p) => p.id === presetId);
@@ -374,6 +535,7 @@ export function InterceptionView() {
       setLastResult(response.result);
       setLastApproval(response.approvalRequest ?? null);
       setLastEffectiveTool(toolName);
+      setLastEffectiveRole(actorRole);
       setLastEffectiveArgs(response.result.modifiedArgs ?? jsonValidation.value);
       setLastEffectiveObjective(userObjective);
     } catch (err) {
@@ -429,6 +591,7 @@ export function InterceptionView() {
       setLastResult(response.result);
       setLastApproval(response.approvalRequest ?? null);
       setLastEffectiveTool(alt.toolName);
+      setLastEffectiveRole(actorRole);
       setLastEffectiveArgs(response.result.modifiedArgs ?? alt.safeArgs);
       setLastEffectiveObjective(userObjective);
       setRanSaferNote(
@@ -452,14 +615,74 @@ export function InterceptionView() {
         aria-label="Interception request builder"
         className="lg:col-span-5 lg:h-full lg:overflow-hidden bg-panel border-b lg:border-b-0 lg:border-r border-border-default flex flex-col min-w-0 min-h-0"
       >
-        <div className="px-4 py-3 border-b border-border-default space-y-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2">
+        <div className="px-4 py-3 border-b border-border-default space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="text-sm font-semibold text-text-primary tracking-tight">
               Interception Sandbox
             </h1>
-            <span className="font-mono text-[10px] text-text-muted uppercase border border-border-default px-1.5 py-0.5 rounded-sm whitespace-nowrap">
-              {sessionId}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleCopyCurl()}
+                aria-label="Copy verification request as cURL"
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer whitespace-nowrap"
+              >
+                {curlCopied ? (
+                  <Check size={13} strokeWidth={1.5} className="text-approve-text" />
+                ) : (
+                  <Terminal size={13} strokeWidth={1.5} />
+                )}
+                <span>{curlCopied ? 'Copied' : 'Copy cURL'}</span>
+              </button>
+              <span className="font-mono text-[10px] text-text-secondary uppercase border border-border-default px-1.5 py-0.5 rounded-sm whitespace-nowrap">
+                {sessionId}
+              </span>
+            </div>
+          </div>
+
+          {/* Upgrade 2: Live session taint & refund budget telemetry strip */}
+          <div className="bg-panel border border-border-subtle rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              <span className="text-text-secondary uppercase">Taints:</span>
+              {currentSessionTaints.length === 0 ? (
+                <span className="text-text-muted uppercase">CLEAN</span>
+              ) : (
+                currentSessionTaints.map((taint) => {
+                  const isConfidential = taint.startsWith('TAINT:CONFIDENTIAL');
+                  return (
+                    <span
+                      key={taint}
+                      className={`px-1.5 py-0.5 rounded-sm border leading-none whitespace-nowrap ${
+                        isConfidential
+                          ? 'border-block-border bg-block-fill text-block-text'
+                          : 'border-escalate-border bg-escalate-fill text-escalate-text'
+                      }`}
+                    >
+                      {taint}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="tabular-nums text-text-secondary whitespace-nowrap">
+                Refund:{' '}
+                <span className={refundNearOrOverCap ? 'text-escalate-text font-semibold' : 'text-text-primary'}>
+                  ${sessionRefundTotalUsd.toFixed(0)}
+                </span>{' '}
+                / ${pol004Threshold}
+              </span>
+              <button
+                type="button"
+                onClick={handleNewSession}
+                aria-label="Start new session"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw size={13} strokeWidth={1.5} />
+                <span>New Session</span>
+              </button>
+            </div>
           </div>
 
           {/* 6 compact one-click preset tiles */}
@@ -836,6 +1059,52 @@ export function InterceptionView() {
                 </div>
               )}
             </div>
+
+            {/* Upgrade 1: Without VeriGate vs. With VeriGate counterfactual strip (BLOCK / MODIFY / ESCALATE) */}
+            {lastResult.verdict !== 'APPROVE' && lastEffectiveTool && (() => {
+              const cf = deriveCounterfactual({
+                result: lastResult,
+                actorRole: lastEffectiveRole ?? actorRole,
+                toolName: lastEffectiveTool,
+                args: lastEffectiveArgs ?? (jsonValidation.valid ? jsonValidation.value : {}),
+              });
+              const isEscalate = lastResult.verdict === 'ESCALATE';
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-border-default border border-border-default rounded-[6px] overflow-hidden">
+                  <div className="bg-surface p-3 space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-block-text">
+                      <ShieldOff size={14} strokeWidth={1.5} />
+                      <span>Without VeriGate</span>
+                    </div>
+                    <ul className="space-y-1 text-xs text-text-secondary leading-snug">
+                      {cf.withoutLines.map((line, i) => (
+                        <li key={i} className="break-words">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="bg-surface p-3 space-y-1.5 min-w-0">
+                    <div
+                      className={`flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                        isEscalate ? 'text-escalate-text' : 'text-approve-text'
+                      }`}
+                    >
+                      <ShieldCheck size={14} strokeWidth={1.5} />
+                      <span>With VeriGate</span>
+                    </div>
+                    <ul className="space-y-1 text-xs text-text-primary leading-snug">
+                      {cf.withLines.map((line, i) => (
+                        <li key={i} className="tabular-nums break-words">
+                          {line}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 3. 4-cell Shadow Blast Radius grid */}
             <div className="border border-border-default bg-panel rounded-md overflow-hidden">

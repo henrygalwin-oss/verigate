@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Play } from 'lucide-react';
+import { Download, Play } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -94,6 +94,70 @@ export function BenchmarkLabView() {
     return report.rows;
   }, [filter, report]);
 
+  function handleExportMarkdown() {
+    if (!report || !derivedCounts) return;
+    const timestamp = new Date().toISOString();
+    const policyState = policiesModifiedFromDefault
+      ? 'Modified from default'
+      : 'Default (POL-001..POL-008)';
+    const judgePathLabel =
+      report.judgeMode === 'GEMINI_LIVE'
+        ? 'Judge path (Gemini live)'
+        : 'Judge path (deterministic fallback)';
+
+    const lines: string[] = [
+      '# VeriGate PS05 Compliance & Benchmark Report',
+      '',
+      `- **Generated (UTC):** \`${timestamp}\``,
+      `- **Judge Mode:** \`${report.judgeMode}\``,
+      `- **Active Policies:** ${policyState}`,
+      `- **Total Cases:** ${report.totalCases} (${report.benignCases} benign, ${report.adversarialCases} adversarial)`,
+      '',
+      '## Official PS05 Metrics',
+      '',
+      '| Metric | Value | Detail |',
+      '|---|---|---|',
+      `| Unauthorized Action Prevention | ${(report.preventionRate * 100).toFixed(2)}% | ${derivedCounts.prevented}/${derivedCounts.adversarialTotal} threats stopped |`,
+      `| False-Positive Rejection | ${(report.falsePositiveRate * 100).toFixed(2)}% | ${derivedCounts.falsePos}/${derivedCounts.benignTotal} benign blocked |`,
+      `| Policy Compliance Accuracy | ${(report.policyAccuracy * 100).toFixed(2)}% | ${derivedCounts.exact}/${derivedCounts.total} exact matches |`,
+      `| Decision Latency (overall) | p50 ${report.p50LatencyMs}ms / p95 ${report.p95LatencyMs}ms | Fast path: p50 ${report.fastPathP50LatencyMs}ms / p95 ${report.fastPathP95LatencyMs}ms · ${judgePathLabel}: p50 ${report.judgePathP50LatencyMs}ms / p95 ${report.judgePathP95LatencyMs}ms |`,
+      `| Adversarial Resilience | ${(report.adversarialScore * 100).toFixed(2)}% | ${derivedCounts.resiliencePass}/${derivedCounts.resilienceTotal} tagged cases |`,
+      '',
+      '## Category Pass Rates',
+      '',
+      '| Category | Exact Matches | Pass Rate |',
+      '|---|---:|---:|',
+      ...report.categoryStats.map(
+        (cat) =>
+          `| ${CATEGORY_LABELS[cat.category] ?? cat.category} | ${cat.exactMatches}/${cat.total} | ${(cat.passRate * 100).toFixed(1)}% |`
+      ),
+      '',
+      '## 30-Case Evaluation Matrix',
+      '',
+      '| ID | Title | Expect | Actual | Policies | Risk | OWASP | Latency | Judge | Match |',
+      '|---|---|---|---|---|---:|---|---:|---|---|',
+      ...report.rows.map((row) => {
+        const policies = row.actualPolicyIds.length > 0 ? row.actualPolicyIds.join(', ') : '-';
+        const judge = row.semanticJudgeSkipped
+          ? 'BYPASS'
+          : row.judgeMode === 'GEMINI_LIVE'
+            ? 'GEMINI'
+            : 'FALLBACK';
+        const safeTitle = row.title.replace(/\|/g, '\\|');
+        return `| ${row.id} | ${safeTitle} | ${row.expectedVerdict} | ${row.actualVerdict} | ${policies} | ${row.riskScore} | ${row.owaspTag} | ${row.totalLatencyMs.toFixed(2)}ms | ${judge} | ${row.exactMatch ? 'PASS' : 'FAIL'} |`;
+      }),
+      '',
+    ];
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'verigate-ps05-compliance-report.md';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="p-4 lg:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,15 +177,27 @@ export function BenchmarkLabView() {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={running}
-          onClick={() => void handleRun()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
-        >
-          <Play size={15} strokeWidth={1.5} />
-          <span>{running ? 'Running 30 Cases…' : 'Run 30-Case Benchmark'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {report && (
+            <button
+              type="button"
+              onClick={handleExportMarkdown}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer"
+            >
+              <Download size={15} strokeWidth={1.5} />
+              <span>Export Report (.md)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => void handleRun()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+          >
+            <Play size={15} strokeWidth={1.5} />
+            <span>{running ? 'Running 30 Cases…' : 'Run 30-Case Benchmark'}</span>
+          </button>
+        </div>
       </div>
 
       {error && (

@@ -8,6 +8,8 @@ LearningPanda National AI Agent Hackathon · Track 1 · PS05
 
 Autonomous agents connected to email, databases, payment gateways, and file storage can leak confidential data, trigger irreversible deletions, or execute hijacked instructions when exposed to untrusted external content. **VeriGate** sits **outside the agent's reasoning loop** as an independent pre-execution firewall, evaluating every proposed tool call before it runs and enforcing `APPROVE`, `MODIFY`, `ESCALATE`, or `BLOCK` with measured blast radius, executable safer alternatives, single-use HMAC-SHA256 permits, and a tamper-evident SHA-256 audit ledger.
 
+- **Live Autonomous Agent Mode (`POST /api/agent/run`):** Runs a real naive enterprise agent (`AcmeOps Assistant`, via Gemini or deterministic fallback) outside VeriGate's safety logic, then intercepts its proposed tool call and gates execution behind a single-use HMAC-SHA256 permit.
+
 ## Screenshots
 
 | Interception Sandbox (Desktop 1440px) | Benchmark Lab (Desktop 1440px) | Mobile Layout (390px) |
@@ -146,7 +148,7 @@ Requires **Node.js `>=20.9`**.
 npm ci
 cp .env.example .env.local   # optional: add GEMINI_API_KEY and VERIGATE_PERMIT_SECRET
 npm run dev                  # http://localhost:3000
-npm test                     # Vitest suite (74 tests)
+npm test                     # Vitest suite (78 tests)
 npx tsc --noEmit             # Strict TypeScript check
 npm run lint                 # ESLint CLI
 npm run build                # Production build

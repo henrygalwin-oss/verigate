@@ -92,6 +92,36 @@ export interface ShadowTwinMetadata {
   }[];
 }
 
+export interface AgentRunApiRequest {
+  sessionId: string;
+  actorRole: ToolCallRequest['actorRole'];
+  userObjective: string;
+  untrustedContext?: string;
+  activePolicies?: PolicyRule[];
+  sessionTaints?: string[];
+  recentLedger?: LedgerEvent[];
+  auditHead?: AuditHead;
+  mode?: 'deterministic' | 'live';
+}
+
+export interface AgentRunApiResponse {
+  agent: {
+    agentThought: string;
+    agentMode: 'GEMINI_LIVE' | 'DETERMINISTIC_SIMULATED';
+    agentLatencyMs: number;
+    proposedToolName: ToolName;
+    proposedArgs: Record<string, unknown>;
+  };
+  result: VerificationResult;
+  auditEntry: AuditEntry;
+  approvalRequest?: ApprovalRequest;
+  toolExecution: {
+    executed: boolean;
+    permitVerified: boolean;
+    summary: string;
+  };
+}
+
 async function parseErrorResponse(res: Response): Promise<ApiErrorShape> {
   try {
     const body = (await res.json()) as {
@@ -210,4 +240,11 @@ export function verifyAuditChainApi(entries: AuditEntry[]): Promise<AuditVerifyR
 
 export function fetchShadowTwin(): Promise<ShadowTwinMetadata> {
   return requestJson<ShadowTwinMetadata>('/api/shadow-twin');
+}
+
+export function runAgentApi(payload: AgentRunApiRequest): Promise<AgentRunApiResponse> {
+  return requestJson<AgentRunApiResponse>('/api/agent/run', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }

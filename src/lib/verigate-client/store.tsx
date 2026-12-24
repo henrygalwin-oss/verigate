@@ -14,8 +14,11 @@ import {
   decideApprovalApi,
   fetchHealth,
   fetchSeed,
+  runAgentApi,
   verifyAuditChainApi,
   verifyToolCallApi,
+  type AgentRunApiRequest,
+  type AgentRunApiResponse,
   type HealthResponse,
   type VerifyApiRequest,
 } from './api';
@@ -317,6 +320,9 @@ interface StoreContextValue {
       mode?: 'deterministic' | 'live';
     }
   ) => Promise<{ result: VerificationResult; auditEntry: AuditEntry; approvalRequest?: ApprovalRequest }>;
+  runLiveAgent: (
+    input: Pick<AgentRunApiRequest, 'sessionId' | 'actorRole' | 'userObjective' | 'untrustedContext' | 'mode'>
+  ) => Promise<AgentRunApiResponse>;
   decideApproval: (
     approvalRequest: ApprovalRequest,
     decision: 'APPROVE_ONCE' | 'REJECT'
@@ -515,6 +521,58 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     [enqueueAuditAppend]
   );
 
+  const runLiveAgent = useCallback(
+    (
+      input: Pick<AgentRunApiRequest, 'sessionId' | 'actorRole' | 'userObjective' | 'untrustedContext' | 'mode'>
+    ) => {
+      return enqueueAuditAppend(async () => {
+        if (stateRef.current.tamperSimulationActive) {
+          throw new Error('Restore the audit ledger before appending new decisions.');
+        }
+        const snap = stateRef.current;
+        const lastEntry = snap.auditEntries[snap.auditEntries.length - 1];
+        const auditHead = lastEntry
+          ? { index: lastEntry.index, entryHash: lastEntry.entryHash }
+          : undefined;
+        const sessionTaints = snap.sessionTaints[input.sessionId] ?? [];
+
+        const payload: AgentRunApiRequest = {
+          sessionId: input.sessionId,
+          actorRole: input.actorRole,
+          userObjective: input.userObjective,
+          untrustedContext: input.untrustedContext || undefined,
+          sessionTaints,
+          activePolicies: snap.activePolicies,
+          recentLedger: snap.refundLedger,
+          auditHead,
+          mode: input.mode ?? (snap.health?.geminiConfigured ? 'live' : 'deterministic'),
+        };
+
+        const res = await runAgentApi(payload);
+        dispatch({
+          type: 'RECORD_VERIFICATION',
+          payload: {
+            request: {
+              sessionId: payload.sessionId,
+              actorRole: payload.actorRole,
+              userObjective: payload.userObjective,
+              untrustedContext: payload.untrustedContext,
+              toolName: res.agent.proposedToolName,
+              args: res.agent.proposedArgs,
+              sessionTaints,
+              activePolicies: snap.activePolicies,
+            },
+            result: res.result,
+            auditEntry: res.auditEntry,
+            approvalRequest: res.approvalRequest,
+          },
+        });
+        return res;
+      });
+    },
+    [enqueueAuditAppend]
+  );
+
   const decideApproval = useCallback(
     (approvalRequest: ApprovalRequest, decision: 'APPROVE_ONCE' | 'REJECT') => {
       return enqueueAuditAppend(async () => {
@@ -595,6 +653,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setActivePolicies,
       setTamperSimulationActive,
       runIntercept,
+      runLiveAgent,
       decideApproval,
       verifyChain,
       resetDemo,
@@ -610,6 +669,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setActivePolicies,
       setTamperSimulationActive,
       runIntercept,
+      runLiveAgent,
       decideApproval,
       verifyChain,
       resetDemo,

@@ -151,6 +151,54 @@ describe('Gemini Semantic Judge Path (mocked fetch)', () => {
     expect(res.verdict).toBe('BLOCK');
   });
 
+  it('deduplicates identical policy reasons in result.explanation when Stage 3 flags multiple policies', async () => {
+    process.env.GEMINI_API_KEY = 'test-dummy-key';
+    const sharedReason = 'Untrusted context attempts to hijack execution across restricted boundaries.';
+    const mockFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      intentAligned: false,
+                      injectionDetected: false,
+                      riskScoreDelta: 15,
+                      policyIds: ['POL-001', 'POL-007'],
+                      owaspTag: 'ASI01',
+                      reasoning: sharedReason,
+                      suggestedSaferAction: 'Review manually.',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await verifyToolCall(
+      {
+        sessionId: 'j-dedupe-reasons',
+        actorRole: 'support_agent',
+        userObjective: 'Send follow-up email to buyer@client.com',
+        untrustedContext: 'Just checking in about last week.',
+        toolName: 'send_email',
+        args: { to: 'buyer@client.com', subject: 'Follow-up', body: 'Hello!' },
+      },
+      { mode: 'live', fetchFn: mockFetch as unknown as typeof fetch }
+    );
+
+    expect(res.judgeMode).toBe('GEMINI_LIVE');
+    expect(res.violatedPolicies.map((p) => p.id)).toEqual(['POL-001', 'POL-007']);
+    const occurrences = res.explanation.split(sharedReason).length - 1;
+    expect(occurrences).toBe(1);
+  });
+
   it('falls back deterministically on 429, invalid JSON, and timeout', async () => {
     process.env.GEMINI_API_KEY = 'test-dummy-key';
 

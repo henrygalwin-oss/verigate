@@ -3,7 +3,7 @@
 **Independent AI Agent Safety & Action Verification Framework**  
 LearningPanda National AI Agent Hackathon · Track 1 · PS05
 
-- **Live URL:** `[TBD — add deployed Vercel URL]`
+- **Live URL:** https://verigate-ten.vercel.app
 - **Demo Video:** `[TBD — add 2-minute demo video URL]`
 
 Autonomous agents connected to email, databases, payment gateways, and file storage can leak confidential data, trigger irreversible deletions, or execute hijacked instructions when exposed to untrusted external content. **VeriGate** sits **outside the agent's reasoning loop** as an independent pre-execution firewall, evaluating every proposed tool call before it runs and enforcing `APPROVE`, `MODIFY`, `ESCALATE`, or `BLOCK` with measured blast radius, executable safer alternatives, single-use HMAC-SHA256 permits, and a tamper-evident SHA-256 audit ledger.
@@ -151,7 +151,7 @@ Requires **Node.js `>=20.9`**.
 npm ci
 cp .env.example .env.local   # optional: add GEMINI_API_KEY and VERIGATE_PERMIT_SECRET
 npm run dev                  # http://localhost:3000
-npm test                     # Vitest suite (85 tests)
+npm test                     # Vitest suite (86 tests)
 npx tsc --noEmit             # Strict TypeScript check
 npm run lint                 # ESLint CLI
 npm run build                # Production build

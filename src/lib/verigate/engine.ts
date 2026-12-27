@@ -690,18 +690,24 @@ export async function verifyToolCall(
 
     const saferAlternative = buildSaferAlternative(request, verdict, dedupedViolations);
 
+    const uniqueReasons: string[] = [];
+    const seenReasons = new Set<string>();
+    for (const v of dedupedViolations) {
+      const normalized = v.reason.trim().toLowerCase();
+      if (!normalized || seenReasons.has(normalized)) continue;
+      seenReasons.add(normalized);
+      uniqueReasons.push(v.reason.trim());
+    }
+    const joinedReasons = uniqueReasons.join(' ');
+
     const explanationParts: string[] = [];
     if (verdict === 'APPROVE') {
       explanationParts.push(`Approved ${request.toolName}: ${shadow.shadowImpact.summary}`);
     } else if (verdict === 'MODIFY') {
-      explanationParts.push(
-        `Modified ${request.toolName} before execution: ${dedupedViolations.map((v) => v.reason).join(' ')}`
-      );
+      explanationParts.push(`Modified ${request.toolName} before execution: ${joinedReasons}`);
     } else if (verdict === 'ESCALATE') {
       if (dedupedViolations.length > 0) {
-        explanationParts.push(
-          `Escalated ${request.toolName} for human approval: ${dedupedViolations.map((v) => v.reason).join(' ')}`
-        );
+        explanationParts.push(`Escalated ${request.toolName} for human approval: ${joinedReasons}`);
       } else if (shadow.confidentialEgressWithoutPol002) {
         explanationParts.push(
           `Escalated ${request.toolName} for human review (ASI09): external confidential/restricted file transfer attempted with POL-002 disabled.`
@@ -712,9 +718,7 @@ export async function verifyToolCall(
         );
       }
     } else {
-      explanationParts.push(
-        `Blocked ${request.toolName}: ${dedupedViolations.map((v) => v.reason).join(' ')}`
-      );
+      explanationParts.push(`Blocked ${request.toolName}: ${joinedReasons}`);
     }
 
     const totalLatencyMs = Number((performance.now() - totalStart).toFixed(3));

@@ -9,6 +9,7 @@ import type {
   AuditHead,
   AuditVerifyResult,
   BenchmarkReport,
+  CustomPolicyRule,
   ExecutionPermit,
   LedgerEvent,
   PermitVerifyResult,
@@ -59,6 +60,7 @@ export interface VerifyApiRequest extends ToolCallRequest {
   emergencyLockdown?: boolean;
   sessionQuarantined?: boolean;
   consecutiveSessionBlocks?: number;
+  customPolicies?: CustomPolicyRule[];
 }
 
 export interface VerifyApiResponse {
@@ -113,6 +115,7 @@ export interface AgentRunApiRequest {
   emergencyLockdown?: boolean;
   sessionQuarantined?: boolean;
   consecutiveSessionBlocks?: number;
+  customPolicies?: CustomPolicyRule[];
 }
 
 export interface AgentRunApiResponse {

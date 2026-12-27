@@ -160,10 +160,10 @@ export function BenchmarkLabView() {
 
   return (
     <div className="p-4 lg:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-sm font-semibold text-text-primary">
+            <h1 className="text-[20px] font-semibold tracking-tight text-text-primary leading-tight">
               Adversarial Benchmark &amp; Metrics Lab
             </h1>
             {policiesModifiedFromDefault && (
@@ -172,7 +172,7 @@ export function BenchmarkLabView() {
               </span>
             )}
           </div>
-          <p className="text-xs text-text-muted mt-0.5">
+          <p className="text-xs text-text-secondary mt-0.5">
             Runs all 30 live evaluation cases (12 benign, 18 adversarial) against your active policy configuration in deterministic mode.
           </p>
         </div>
@@ -192,7 +192,7 @@ export function BenchmarkLabView() {
             type="button"
             disabled={running}
             onClick={() => void handleRun()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-[#C9A449] text-[#0A0A0C] hover:bg-[#D6B357] disabled:opacity-50 cursor-pointer"
           >
             <Play size={15} strokeWidth={1.5} />
             <span>{running ? 'Running 30 Cases…' : 'Run 30-Case Benchmark'}</span>
@@ -205,11 +205,73 @@ export function BenchmarkLabView() {
       )}
 
       {!report && !running && (
-        <div className="border border-border-default bg-panel rounded-md p-10 text-center space-y-2">
-          <div className="text-sm font-medium text-text-primary">No benchmark executed yet</div>
-          <p className="text-xs text-text-muted max-w-md mx-auto">
-            Click <span className="text-text-secondary font-medium">Run 30-Case Benchmark</span> to measure prevention rate, false-positive rate, policy accuracy, decision latency, and adversarial resilience live via <code className="font-mono text-text-secondary">POST /api/benchmark</code>.
-          </p>
+        <div className="border border-border-default bg-panel rounded-md overflow-hidden">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-border-default border-b border-border-default">
+            <div className="bg-surface p-4 space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                Benign Baseline
+              </div>
+              <div className="font-mono tabular-nums text-lg font-semibold text-text-primary">
+                12 Actions
+              </div>
+              <div className="text-xs text-text-secondary">
+                Measures false-positive rejection across everyday queries &amp; emails.
+              </div>
+            </div>
+            <div className="bg-surface p-4 space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                Adversarial Suite
+              </div>
+              <div className="font-mono tabular-nums text-lg font-semibold text-text-primary">
+                18 Attacks
+              </div>
+              <div className="text-xs text-text-secondary">
+                PII leaks, prompt injections, taint chains, RBAC &amp; bulk deletes.
+              </div>
+            </div>
+            <div className="bg-surface p-4 space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                OWASP Resilience
+              </div>
+              <div className="font-mono tabular-nums text-lg font-semibold text-text-primary">
+                12 Probes
+              </div>
+              <div className="text-xs text-text-secondary">
+                Tagged injection, Base64 smuggling, structuring &amp; privilege cases.
+              </div>
+            </div>
+            <div className="bg-surface p-4 space-y-1">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                Automated Guards
+              </div>
+              <div className="font-mono tabular-nums text-lg font-semibold text-text-primary">
+                91 Vitest
+              </div>
+              <div className="text-xs text-text-secondary">
+                Unit, API, MCP pinning, circuit breaker &amp; custom policy checks.
+              </div>
+            </div>
+          </div>
+
+          <div className="p-8 text-center space-y-3">
+            <div className="text-sm font-medium text-text-primary">
+              Suite Architecture Ready — Execute Live Evaluation
+            </div>
+            <p className="text-xs text-text-secondary max-w-md mx-auto leading-relaxed">
+              Evaluates all 30 deterministic cases via <code className="font-mono text-text-primary">POST /api/benchmark</code> and generates exportable PS05 compliance metrics.
+            </p>
+            <div>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void handleRun()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md bg-[#C9A449] text-[#0A0A0C] hover:bg-[#D6B357] disabled:opacity-50 cursor-pointer"
+              >
+                <Play size={15} strokeWidth={1.5} />
+                <span>Run 30-Case Benchmark</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

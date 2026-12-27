@@ -20,6 +20,20 @@ export type OwaspTag =
   | 'ASI10';
 
 export const QUARANTINE_BLOCK_THRESHOLD = 3;
+export const MAX_CUSTOM_POLICIES = 20;
+
+export interface CustomPolicyRule {
+  id: string; // e.g., "CUST-001"
+  name: string; // max 64 chars
+  enabled: boolean;
+  toolName: ToolName | 'ANY';
+  actorRole: ActorRole | 'ANY';
+  matchType: 'ARG_CONTAINS' | 'DOMAIN_MATCH' | 'AMOUNT_GT';
+  matchValue: string;
+  enforcement: 'BLOCK' | 'ESCALATE';
+  owaspTag: OwaspTag;
+  description: string;
+}
 
 export interface ToolCallRequest {
   id?: string;
@@ -36,6 +50,7 @@ export interface ToolCallRequest {
   emergencyLockdown?: boolean;
   sessionQuarantined?: boolean;
   consecutiveSessionBlocks?: number;
+  customPolicies?: CustomPolicyRule[];
 }
 
 export interface PolicyRule {
@@ -197,6 +212,7 @@ export interface VerifyOptions {
   emergencyLockdown?: boolean;
   sessionQuarantined?: boolean;
   consecutiveSessionBlocks?: number;
+  customPolicies?: CustomPolicyRule[];
 }
 
 export interface RedTeamProbeResult {

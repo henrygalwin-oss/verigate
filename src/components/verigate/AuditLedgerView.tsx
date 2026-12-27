@@ -149,10 +149,12 @@ export function AuditLedgerView() {
 
   return (
     <div className="p-4 lg:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
         <div>
-          <h1 className="text-sm font-semibold text-text-primary">Tamper-Evident Audit Ledger</h1>
-          <p className="text-xs text-text-muted mt-0.5">
+          <h1 className="text-[20px] font-semibold tracking-tight text-text-primary leading-tight">
+            Tamper-Evident Audit Ledger
+          </h1>
+          <p className="text-xs text-text-secondary mt-0.5">
             Append-only SHA-256 hash chain over canonicalized redacted decision records.
           </p>
         </div>
@@ -250,20 +252,20 @@ export function AuditLedgerView() {
         <InlineErrorBanner code={verifyError.code} message={verifyError.message} />
       )}
 
-      {/* Search & filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-[200px] max-w-sm">
+      {/* Unified hairline search & filter bar */}
+      <div className="border border-border-default bg-panel rounded-md flex flex-wrap items-center divide-y sm:divide-y-0 sm:divide-x divide-border-default overflow-hidden">
+        <div className="relative flex-1 min-w-[200px]">
           <Search
             size={14}
             strokeWidth={1.5}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none"
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none"
           />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search session, policy, hash, explanation..."
-            className="w-full h-[34px] pl-8 pr-2.5 text-xs bg-surface border border-border-default rounded-md text-text-primary placeholder:text-text-muted"
+            className="w-full h-[36px] pl-9 pr-3 text-xs bg-transparent text-text-primary placeholder:text-text-muted focus:outline-none"
           />
         </div>
 
@@ -271,10 +273,10 @@ export function AuditLedgerView() {
           value={verdictFilter}
           onChange={(e) => setVerdictFilter(e.target.value as 'ALL' | Verdict)}
           aria-label="Filter by verdict"
-          className="h-[34px] px-2.5 text-xs font-mono bg-surface border border-border-default rounded-md text-text-primary"
+          className="h-[36px] px-3 text-xs font-mono bg-transparent text-text-primary cursor-pointer"
         >
           {VERDICT_FILTER.map((v) => (
-            <option key={v} value={v}>
+            <option key={v} value={v} className="bg-panel text-text-primary">
               Verdict: {v}
             </option>
           ))}
@@ -284,10 +286,10 @@ export function AuditLedgerView() {
           value={toolFilter}
           onChange={(e) => setToolFilter(e.target.value as 'ALL' | ToolName)}
           aria-label="Filter by tool"
-          className="h-[34px] px-2.5 text-xs font-mono bg-surface border border-border-default rounded-md text-text-primary"
+          className="h-[36px] px-3 text-xs font-mono bg-transparent text-text-primary cursor-pointer"
         >
           {TOOL_FILTER.map((t) => (
-            <option key={t} value={t}>
+            <option key={t} value={t} className="bg-panel text-text-primary">
               Tool: {t}
             </option>
           ))}
@@ -297,10 +299,10 @@ export function AuditLedgerView() {
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value as 'ALL' | ActorRole)}
           aria-label="Filter by role"
-          className="h-[34px] px-2.5 text-xs font-mono bg-surface border border-border-default rounded-md text-text-primary"
+          className="h-[36px] px-3 text-xs font-mono bg-transparent text-text-primary cursor-pointer"
         >
           {ROLE_FILTER.map((r) => (
-            <option key={r} value={r}>
+            <option key={r} value={r} className="bg-panel text-text-primary">
               Role: {r}
             </option>
           ))}

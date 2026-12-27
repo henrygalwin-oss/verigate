@@ -9,6 +9,7 @@ LearningPanda National AI Agent Hackathon · Track 1 · PS05
 Autonomous agents connected to email, databases, payment gateways, and file storage can leak confidential data, trigger irreversible deletions, or execute hijacked instructions when exposed to untrusted external content. **VeriGate** sits **outside the agent's reasoning loop** as an independent pre-execution firewall, evaluating every proposed tool call before it runs and enforcing `APPROVE`, `MODIFY`, `ESCALATE`, or `BLOCK` with measured blast radius, executable safer alternatives, single-use HMAC-SHA256 permits, and a tamper-evident SHA-256 audit ledger.
 
 - **Live Autonomous Agent Mode (`POST /api/agent/run`):** Runs a real naive enterprise agent (`AcmeOps Assistant`, via Gemini or deterministic fallback) outside VeriGate's safety logic, then intercepts its proposed tool call and gates execution behind a single-use HMAC-SHA256 permit.
+- **Programmable Custom Policy Rules & Live MCP Playground:** Add org-specific literal matchers (`DOMAIN_MATCH`, `ARG_CONTAINS`, `AMOUNT_GT` — zero regex/ReDoS) in Policy Studio, and test live JSON-RPC 2.0 `tools/call` payloads directly from the **SDK & MCP Connect** drawer with copy-ready Claude Desktop/Cursor `mcp.json` and Python/LangGraph snippets.
 - **MCP JSON-RPC 2.0 Gateway & SHA-256 Tool Pinning (`POST /api/mcp/gateway`, `ASI04` / `MCP03`):** Serves all 5 AcmeCorp tools over standard JSON-RPC 2.0 (`initialize`, `tools/list`, `tools/call`) with canonical SHA-256 manifest pins and automatic detection of hidden `<IMPORTANT>`/`<SYSTEM>`, zero-width Unicode, and Base64 tool-poisoning / rug-pull mutations (blocking with `-32003` before execution).
 - **Rogue Agent Circuit Breaker & Read-Only Kill Switch (`ASI08` / `ASI10`):** Auto-quarantines any session after 3 consecutive blocked actions (`SYS-CB`, blocking even benign reads until operator unfreeze) and provides a global Emergency Read-Only Lockdown (`SYS-LOCKDOWN`) that freezes all external egress, financial, and destructive mutations while keeping safe read queries operational.
 - **OWASP Agentic 2026 Coverage:** `ASI01`, `ASI02`, `ASI03`, `ASI04`, `ASI08`, `ASI09`, `ASI10`.
@@ -151,7 +152,7 @@ Requires **Node.js `>=20.9`**.
 npm ci
 cp .env.example .env.local   # optional: add GEMINI_API_KEY and VERIGATE_PERMIT_SECRET
 npm run dev                  # http://localhost:3000
-npm test                     # Vitest suite (87 tests)
+npm test                     # Vitest suite (91 tests)
 npx tsc --noEmit             # Strict TypeScript check
 npm run lint                 # ESLint CLI
 npm run build                # Production build

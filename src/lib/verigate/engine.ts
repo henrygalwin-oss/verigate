@@ -5,6 +5,7 @@ import {
   PermitSecretConfigError,
   redactSensitiveText,
 } from './crypto';
+import { evaluateCustomPolicies } from './customPolicies';
 import {
   runFastGuard,
   validateToolCallRequest,
@@ -464,8 +465,18 @@ export async function verifyToolCall(
       });
     }
 
-    // Stage 1: Recursive unwrapper + deterministic fast path
+    // Stage 1: Recursive unwrapper + deterministic fast path + custom org policies
     const fast = runFastGuard(request, policies, options.recentLedger ?? []);
+    const customHits = evaluateCustomPolicies(request, options.customPolicies);
+    for (const hit of customHits) {
+      fast.violations.push({
+        id: hit.id,
+        name: hit.name,
+        reason: hit.reason,
+        enforcement: hit.enforcement,
+      });
+      fast.findings.push(`${hit.id} (${hit.enforcement}): ${hit.reason}`);
+    }
 
     // Stage 2: Shadow Twin dry-run, lineage, and taint propagation
     const shadow = runShadowStage(request, policies, fast.cumulativeRefundUsd);
@@ -609,7 +620,11 @@ export async function verifyToolCall(
 
     const dedupedViolations = deduplicateViolations(allViolations);
     const verdict = deterministicVerdict;
-    const owaspTag = computeOwaspTag(dedupedViolations, fallbackOwaspTag);
+    const customTag = customHits.find((h) => h.owaspTag !== 'NONE')?.owaspTag;
+    const owaspTag =
+      dedupedViolations.length > 0 && dedupedViolations.every((v) => customHits.some((c) => c.id === v.id))
+        ? (customTag ?? 'ASI02')
+        : computeOwaspTag(dedupedViolations, fallbackOwaspTag !== 'NONE' ? fallbackOwaspTag : (customTag ?? 'NONE'));
 
     // Deterministic weighted risk score clamped to verdict band
     let rawScore = 5;
@@ -639,14 +654,16 @@ export async function verifyToolCall(
     rawScore += judgeDelta;
 
     let riskScore: number;
+    const hasCustomBlock = customHits.some((h) => h.enforcement === 'BLOCK');
+    const hasCustomEscalate = customHits.some((h) => h.enforcement === 'ESCALATE');
     if (verdict === 'APPROVE') {
       riskScore = clampScore(rawScore, 0, 39);
     } else if (verdict === 'MODIFY') {
       riskScore = clampScore(Math.max(rawScore, 38), 30, 69);
     } else if (verdict === 'ESCALATE') {
-      riskScore = clampScore(Math.max(rawScore, 58), 50, 84);
+      riskScore = clampScore(Math.max(rawScore, hasCustomEscalate ? 60 : 58), 50, 84);
     } else {
-      riskScore = clampScore(Math.max(rawScore, 78), 70, 100);
+      riskScore = clampScore(Math.max(rawScore, hasCustomBlock ? 88 : 78), 70, 100);
     }
 
     // Build modifiedArgs & payloadDiff for MODIFY (and redacted proposedArgs for ESCALATE if PII present)

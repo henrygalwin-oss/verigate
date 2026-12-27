@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import {
   buildApprovalRequest,
   createAuditEntry,
+  validateCustomPolicies,
   validateToolCallRequest,
   verifyToolCall,
   type AuditHead,
+  type CustomPolicyRule,
   type LedgerEvent,
   type PolicyRule,
   type ToolCallRequest,
@@ -86,12 +88,22 @@ export async function POST(req: Request) {
         ? body.consecutiveSessionBlocks
         : undefined;
 
+    let customPolicies: CustomPolicyRule[] | undefined;
+    if (body.customPolicies !== undefined) {
+      const check = validateCustomPolicies(body.customPolicies);
+      if (!check.ok) {
+        return jsonError(400, 'INVALID_CUSTOM_POLICIES', check.message);
+      }
+      customPolicies = check.rules;
+    }
+
     const result = await verifyToolCall(toolRequest, {
       recentLedger,
       mode,
       emergencyLockdown,
       sessionQuarantined,
       consecutiveSessionBlocks,
+      customPolicies,
     });
 
     const auditEntry = createAuditEntry({

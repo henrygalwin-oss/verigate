@@ -73,8 +73,10 @@ export function ApprovalQueueView() {
       {/* Left master list */}
       <aside className="lg:col-span-4 bg-panel border-b lg:border-b-0 lg:border-r border-border-default flex flex-col min-w-0">
         <div className="px-4 py-3 border-b border-border-default">
-          <h1 className="text-sm font-semibold text-text-primary">Approval Queue</h1>
-          <p className="text-xs text-text-muted mt-0.5">
+          <h1 className="text-[20px] font-semibold tracking-tight text-text-primary leading-tight">
+            Approval Queue
+          </h1>
+          <p className="text-xs text-text-secondary mt-0.5">
             Escalated calls awaiting explicit human sign-off (OWASP ASI09 defense).
           </p>
         </div>
@@ -134,7 +136,7 @@ export function ApprovalQueueView() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-semibold text-text-primary font-mono">
+                  <h2 className="text-[20px] font-semibold tracking-tight text-text-primary font-mono leading-tight">
                     {selected.request.toolName}
                   </h2>
                   <span
@@ -161,9 +163,9 @@ export function ApprovalQueueView() {
               />
             </div>
 
-            {/* ASI09 Side-by-side comparison */}
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-              <div className="border border-border-default bg-panel rounded-md p-3.5 space-y-2.5">
+            {/* ASI09 Side-by-side comparison (hairline structural dividers) */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-0 border-b border-border-default pb-4">
+              <div className="xl:pr-5 pb-4 xl:pb-0 space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
                     Original User Objective
@@ -172,28 +174,28 @@ export function ApprovalQueueView() {
                     TRUSTED_USER
                   </span>
                 </div>
-                <p className="text-xs text-text-primary leading-relaxed bg-surface border border-border-default rounded-sm p-2.5">
+                <p className="text-xs text-text-primary leading-relaxed border-l-2 border-l-approve-text pl-3 py-1">
                   {selected.request.userObjective}
                 </p>
 
                 {selected.request.untrustedContext && (
                   <div className="space-y-1.5 pt-2 border-t border-border-subtle">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-text-muted">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
                         Retrieved External Context
                       </span>
                       <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-escalate-border bg-escalate-fill text-escalate-text">
                         UNTRUSTED_DATA
                       </span>
                     </div>
-                    <pre className="text-[11px] font-mono text-text-secondary bg-surface border border-border-default border-l-2 border-l-escalate-text border-dashed rounded-sm p-2.5 whitespace-pre-wrap break-words">
+                    <pre className="text-[11px] font-mono text-text-secondary border-l-2 border-l-escalate-text border-dashed pl-3 py-1 whitespace-pre-wrap break-words">
                       {selected.request.untrustedContext}
                     </pre>
                   </div>
                 )}
               </div>
 
-              <div className="border border-border-default bg-panel rounded-md p-3.5 space-y-2.5">
+              <div className="xl:pl-5 xl:border-l border-t xl:border-t-0 border-border-default pt-4 xl:pt-0 space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
                     Proposed Call &amp; Blast Radius
@@ -201,27 +203,29 @@ export function ApprovalQueueView() {
                   <VerdictBadge verdict="ESCALATE" size="xs" />
                 </div>
 
-                <pre className="text-[11px] font-mono text-text-primary bg-canvas border border-border-default rounded-sm p-2.5 overflow-x-auto vg-scroll">
+                <pre className="text-[11px] font-mono text-text-primary bg-panel border border-border-default rounded-sm p-2.5 overflow-x-auto vg-scroll">
                   <code>{JSON.stringify(selected.proposedArgs, null, 2)}</code>
                 </pre>
 
-                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono tabular-nums">
-                  <div className="bg-surface border border-border-default rounded-sm px-2.5 py-1.5">
+                <div className="grid grid-cols-3 gap-3 text-[11px] font-mono tabular-nums pt-1 border-t border-border-subtle">
+                  <div>
                     <div className="text-[10px] text-text-secondary uppercase">Rows Affected</div>
-                    <div className="text-text-primary">
+                    <div className="text-text-primary mt-0.5">
                       {selected.shadowImpact.rowsAffected}
                       {selected.shadowImpact.tableSize ? `/${selected.shadowImpact.tableSize}` : ''}
                     </div>
                   </div>
-                  <div className="bg-surface border border-border-default rounded-sm px-2.5 py-1.5">
-                    <div className="text-[10px] text-text-secondary uppercase">Financial Exposure</div>
-                    <div className="text-text-primary">
+                  <div>
+                    <div className="text-[10px] text-text-secondary uppercase">Exposure</div>
+                    <div className="text-text-primary mt-0.5">
                       ${selected.shadowImpact.financialExposureUsd.toFixed(2)}
                     </div>
                   </div>
-                  <div className="bg-surface border border-border-default rounded-sm px-2.5 py-1.5 col-span-2">
+                  <div className="min-w-0">
                     <div className="text-[10px] text-text-secondary uppercase">Reversibility</div>
-                    <div className="text-text-primary">{selected.shadowImpact.reversibility}</div>
+                    <div className="text-text-primary mt-0.5 truncate">
+                      {selected.shadowImpact.reversibility}
+                    </div>
                   </div>
                 </div>
                 <p className="text-xs text-text-secondary">{selected.shadowImpact.summary}</p>
@@ -230,15 +234,15 @@ export function ApprovalQueueView() {
 
             {/* Violated policies */}
             {selected.violatedPolicies.length > 0 && (
-              <div className="border border-border-default bg-panel rounded-md p-3.5 space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-text-secondary">
-                  <ShieldAlert size={14} strokeWidth={1.5} />
+              <div className="space-y-1.5 border-b border-border-subtle pb-3">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-text-secondary">
+                  <ShieldAlert size={13} strokeWidth={1.5} />
                   <span>Escalation Reason</span>
                 </div>
                 {selected.violatedPolicies.map((v) => (
                   <div
                     key={v.id}
-                    className="text-xs bg-surface border border-border-default rounded-sm px-2.5 py-1.5"
+                    className="text-xs border-l-2 border-l-escalate-text pl-3 py-0.5"
                   >
                     <span className="font-mono font-semibold text-text-primary mr-2">{v.id}</span>
                     <span className="text-text-secondary">{v.reason}</span>

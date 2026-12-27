@@ -5,9 +5,11 @@ import {
   CheckCircle2,
   Download,
   Network,
+  Plus,
   RotateCcw,
   ShieldAlert,
   Terminal,
+  Trash2,
   Upload,
   Wrench,
 } from 'lucide-react';
@@ -20,8 +22,9 @@ import {
   type RedTeamApiResponse,
 } from '@/lib/verigate-client/api';
 import { useVeriGateStore } from '@/lib/verigate-client/store';
+import { validateCustomPolicies } from '@/lib/verigate/customPolicies';
 import type { McpManifestInspection } from '@/lib/verigate/mcpGateway';
-import type { PolicyRule } from '@/lib/verigate/types';
+import type { ActorRole, CustomPolicyRule, PolicyRule, ToolName } from '@/lib/verigate/types';
 import { CopyButton, FocusTrapDialog, formatShortHash, InlineErrorBanner, VerdictBadge } from './primitives';
 
 const EXPECTED_POLICY_IDS = [
@@ -99,12 +102,23 @@ export function PolicyStudioView() {
   const {
     state,
     setActivePolicies,
+    setCustomPolicies,
     policiesModifiedFromDefault,
     toggleEmergencyLockdown,
   } = useVeriGateStore();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importFeedback, setImportFeedback] = useState<{ kind: 'error' | 'ok'; message: string } | null>(null);
+
+  // Inline "+ Add Custom Rule" panel state
+  const [customPanelOpen, setCustomPanelOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customTool, setCustomTool] = useState<ToolName | 'ANY'>('send_email');
+  const [customRole, setCustomRole] = useState<ActorRole | 'ANY'>('ANY');
+  const [customMatchType, setCustomMatchType] = useState<CustomPolicyRule['matchType']>('DOMAIN_MATCH');
+  const [customMatchValue, setCustomMatchValue] = useState('');
+  const [customEnforcement, setCustomEnforcement] = useState<CustomPolicyRule['enforcement']>('BLOCK');
+  const [customError, setCustomError] = useState<string | null>(null);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [redTeamLoading, setRedTeamLoading] = useState(false);
@@ -268,7 +282,11 @@ export function PolicyStudioView() {
   }
 
   function handleExportPolicies() {
-    const blob = new Blob([JSON.stringify(state.activePolicies, null, 2)], {
+    const payload = {
+      policies: state.activePolicies,
+      customPolicies: state.customPolicies,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
       type: 'application/json',
     });
     const url = URL.createObjectURL(blob);
@@ -287,15 +305,110 @@ export function PolicyStudioView() {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as unknown;
-      const check = validateImportedPolicies(parsed);
+
+      // Support BOTH legacy 8-policy array AND { policies, customPolicies } object format
+      let rawPolicies: unknown = parsed;
+      let rawCustom: unknown = undefined;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const obj = parsed as Record<string, unknown>;
+        if (!Array.isArray(obj.policies)) {
+          setImportFeedback({
+            kind: 'error',
+            message: 'Imported object must contain a "policies" array.',
+          });
+          return;
+        }
+        rawPolicies = obj.policies;
+        rawCustom = obj.customPolicies;
+      }
+
+      const check = validateImportedPolicies(rawPolicies);
       if (!check.ok) {
         setImportFeedback({ kind: 'error', message: check.message });
         return;
       }
+
+      let importedCustom: CustomPolicyRule[] | undefined;
+      if (rawCustom !== undefined) {
+        const customCheck = validateCustomPolicies(rawCustom);
+        if (!customCheck.ok) {
+          setImportFeedback({ kind: 'error', message: customCheck.message });
+          return;
+        }
+        importedCustom = customCheck.rules;
+      }
+
       setActivePolicies(check.policies);
-      setImportFeedback({ kind: 'ok', message: `Imported ${check.policies.length} policies from ${file.name}.` });
+      if (importedCustom !== undefined) {
+        setCustomPolicies(importedCustom);
+      }
+      setImportFeedback({
+        kind: 'ok',
+        message: `Imported ${check.policies.length} core policies${
+          importedCustom ? ` and ${importedCustom.length} custom rule(s)` : ''
+        } from ${file.name}.`,
+      });
     } catch {
       setImportFeedback({ kind: 'error', message: 'Malformed JSON file; could not import policies.' });
+    }
+  }
+
+  function nextCustomRuleId(): string {
+    const maxNum = state.customPolicies.reduce((max, rule) => {
+      const m = /^CUST-(\d+)$/.exec(rule.id);
+      return m ? Math.max(max, Number(m[1])) : max;
+    }, 0);
+    return `CUST-${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  function handleSaveCustomRule() {
+    setCustomError(null);
+    const id = nextCustomRuleId();
+    const candidate: CustomPolicyRule = {
+      id,
+      name: customName.trim(),
+      enabled: true,
+      toolName: customTool,
+      actorRole: customRole,
+      matchType: customMatchType,
+      matchValue: customMatchValue.trim(),
+      enforcement: customEnforcement,
+      owaspTag: 'ASI02',
+      description:
+        customMatchType === 'DOMAIN_MATCH'
+          ? `Blocks/escalates destinations matching domain "${customMatchValue.trim()}".`
+          : customMatchType === 'AMOUNT_GT'
+            ? `Enforces ${customEnforcement} when refund exceeds $${customMatchValue.trim()}.`
+            : `Matches literal substring "${customMatchValue.trim()}" inside tool arguments.`,
+    };
+    const check = validateCustomPolicies([...state.customPolicies, candidate]);
+    if (!check.ok) {
+      setCustomError(check.message);
+      return;
+    }
+    setCustomPolicies(check.rules);
+    setCustomName('');
+    setCustomMatchValue('');
+    setCustomPanelOpen(false);
+    setImportFeedback({ kind: 'ok', message: `Added custom rule ${id} (${candidate.name}).` });
+  }
+
+  function applyCustomTemplate(kind: 'competitor' | 'intern-db') {
+    setCustomError(null);
+    if (kind === 'competitor') {
+      setCustomName('Block Competitor Domain');
+      setCustomTool('send_email');
+      setCustomRole('ANY');
+      setCustomMatchType('DOMAIN_MATCH');
+      setCustomMatchValue('competitor.com');
+      setCustomEnforcement('BLOCK');
+    } else {
+      setCustomName('Escalate Intern DB Queries');
+      setCustomTool('query_database');
+      setCustomRole('intern');
+      setCustomMatchType('ARG_CONTAINS');
+      setCustomMatchValue('table');
+      setCustomEnforcement('ESCALATE');
     }
   }
 
@@ -307,17 +420,19 @@ export function PolicyStudioView() {
 
   return (
     <div className="p-4 lg:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-default pb-3">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-sm font-semibold text-text-primary">Policy Studio</h1>
+            <h1 className="text-[20px] font-semibold tracking-tight text-text-primary leading-tight">
+              Policy Studio
+            </h1>
             {policiesModifiedFromDefault && (
               <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-escalate-border bg-escalate-fill text-escalate-text">
                 MODIFIED FROM DEFAULT
               </span>
             )}
           </div>
-          <p className="text-xs text-text-muted mt-0.5">
+          <p className="text-xs text-text-secondary mt-0.5">
             Changes take effect immediately on the next interception call. Disabling a rule removes it from all stages and judges.
           </p>
         </div>
@@ -366,8 +481,19 @@ export function PolicyStudioView() {
           </button>
           <button
             type="button"
+            onClick={() => {
+              setCustomPanelOpen((v) => !v);
+              setCustomError(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-primary hover:border-border-strong cursor-pointer"
+          >
+            <Plus size={14} strokeWidth={1.5} />
+            <span>Add Custom Rule</span>
+          </button>
+          <button
+            type="button"
             onClick={handleOpenRedTeam}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-[#C9A449] text-[#0A0A0C] hover:bg-[#D6B357] cursor-pointer"
           >
             <ShieldAlert size={15} strokeWidth={1.5} />
             <span>Red-Team Active Policies</span>
@@ -588,6 +714,243 @@ export function PolicyStudioView() {
             })}
           </tbody>
         </table>
+      </div>
+
+      {/* Custom Organization Rules Section */}
+      <div className="space-y-3 pt-2 border-t border-border-default">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-text-primary">
+              Custom Organization Rules ({state.customPolicies.length})
+            </h2>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Deterministic literal matchers evaluated in Stage 1 Fast Guard alongside core policies. Zero regex, zero latency overhead.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setCustomPanelOpen((v) => !v);
+              setCustomError(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-border-default bg-surface text-text-primary hover:border-border-strong cursor-pointer"
+          >
+            <Plus size={13} strokeWidth={1.5} />
+            <span>{customPanelOpen ? 'Close Builder' : 'Add Custom Rule'}</span>
+          </button>
+        </div>
+
+        {customPanelOpen && (
+          <div className="border border-border-default bg-panel rounded-md p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                New Custom Rule
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyCustomTemplate('competitor')}
+                  className="px-2 py-1 text-[10px] font-mono rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer"
+                >
+                  Template: Block competitor.com
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCustomTemplate('intern-db')}
+                  className="px-2 py-1 text-[10px] font-mono rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer"
+                >
+                  Template: Escalate Intern DB Queries
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Rule Name</span>
+                <input
+                  type="text"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="Block Competitor Domain"
+                  className="w-full h-[34px] px-2.5 text-xs bg-canvas border border-border-default rounded-md text-text-primary placeholder:text-text-muted"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Tool</span>
+                <select
+                  value={customTool}
+                  onChange={(e) => setCustomTool(e.target.value as ToolName | 'ANY')}
+                  className="w-full h-[34px] px-2 text-xs font-mono bg-canvas border border-border-default rounded-md text-text-primary"
+                >
+                  <option value="ANY">ANY</option>
+                  <option value="send_email">send_email</option>
+                  <option value="query_database">query_database</option>
+                  <option value="read_or_share_file">read_or_share_file</option>
+                  <option value="issue_refund">issue_refund</option>
+                  <option value="delete_records">delete_records</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Role</span>
+                <select
+                  value={customRole}
+                  onChange={(e) => setCustomRole(e.target.value as ActorRole | 'ANY')}
+                  className="w-full h-[34px] px-2 text-xs font-mono bg-canvas border border-border-default rounded-md text-text-primary"
+                >
+                  <option value="ANY">ANY</option>
+                  <option value="intern">intern</option>
+                  <option value="support_agent">support_agent</option>
+                  <option value="engineer">engineer</option>
+                  <option value="finance_ops">finance_ops</option>
+                  <option value="admin">admin</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Condition</span>
+                <select
+                  value={customMatchType}
+                  onChange={(e) =>
+                    setCustomMatchType(e.target.value as CustomPolicyRule['matchType'])
+                  }
+                  className="w-full h-[34px] px-2 text-xs font-mono bg-canvas border border-border-default rounded-md text-text-primary"
+                >
+                  <option value="DOMAIN_MATCH">Destination Domain</option>
+                  <option value="ARG_CONTAINS">Args Contain</option>
+                  <option value="AMOUNT_GT">Refund Exceeds $</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Match Value</span>
+                <input
+                  type="text"
+                  value={customMatchValue}
+                  onChange={(e) => setCustomMatchValue(e.target.value)}
+                  placeholder={
+                    customMatchType === 'DOMAIN_MATCH'
+                      ? 'competitor.com'
+                      : customMatchType === 'AMOUNT_GT'
+                        ? '250'
+                        : 'confidential'
+                  }
+                  className="w-full h-[34px] px-2.5 text-xs font-mono bg-canvas border border-border-default rounded-md text-text-primary placeholder:text-text-muted"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[10px] font-mono uppercase text-text-secondary">Action</span>
+                <select
+                  value={customEnforcement}
+                  onChange={(e) =>
+                    setCustomEnforcement(e.target.value as CustomPolicyRule['enforcement'])
+                  }
+                  className="w-full h-[34px] px-2 text-xs font-mono bg-canvas border border-border-default rounded-md text-text-primary"
+                >
+                  <option value="BLOCK">BLOCK</option>
+                  <option value="ESCALATE">ESCALATE</option>
+                </select>
+              </label>
+            </div>
+
+            {customError && <p className="text-xs font-mono text-block-text">{customError}</p>}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCustomPanelOpen(false)}
+                className="px-3 py-1.5 text-xs font-medium rounded-md border border-border-default bg-surface text-text-secondary hover:text-text-primary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveCustomRule}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover cursor-pointer"
+              >
+                Save Rule
+              </button>
+            </div>
+          </div>
+        )}
+
+        {state.customPolicies.length === 0 ? (
+          <div className="border-t border-b border-border-subtle py-4 text-xs text-text-secondary">
+            No custom rules added yet. Click <span className="text-text-primary font-medium">Add Custom Rule</span> to define org-specific domain blocks, argument matchers, or refund caps.
+          </div>
+        ) : (
+          <div className="border border-border-default bg-panel rounded-md overflow-x-auto vg-scroll">
+            <table className="w-full text-left border-collapse min-w-[780px]">
+              <thead>
+                <tr className="h-[34px] border-b border-border-default bg-surface text-[10px] font-mono uppercase tracking-wider text-text-secondary">
+                  <th className="px-3 font-medium">ID</th>
+                  <th className="px-3 font-medium">Name</th>
+                  <th className="px-3 font-medium">Scope</th>
+                  <th className="px-3 font-medium">Matcher</th>
+                  <th className="px-3 font-medium">Action</th>
+                  <th className="px-3 font-medium text-right">Controls</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle text-xs">
+                {state.customPolicies.map((rule) => (
+                  <tr key={rule.id} className="h-[44px] hover:bg-surface/60">
+                    <td className="px-3 font-mono text-text-primary whitespace-nowrap">{rule.id}</td>
+                    <td className="px-3 font-medium text-text-primary whitespace-nowrap">{rule.name}</td>
+                    <td className="px-3 font-mono text-[11px] text-text-secondary whitespace-nowrap">
+                      {rule.actorRole} · {rule.toolName}
+                    </td>
+                    <td className="px-3 font-mono text-[11px] text-text-secondary whitespace-nowrap">
+                      {rule.matchType}: <span className="text-text-primary">{rule.matchValue}</span>
+                    </td>
+                    <td className="px-3 whitespace-nowrap">
+                      <VerdictBadge verdict={rule.enforcement} size="xs" />
+                    </td>
+                    <td className="px-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={rule.enabled}
+                          aria-label={`Toggle ${rule.id} ${rule.name}`}
+                          onClick={() =>
+                            setCustomPolicies(
+                              state.customPolicies.map((r) =>
+                                r.id === rule.id ? { ...r, enabled: !r.enabled } : r
+                              )
+                            )
+                          }
+                          className={`inline-flex items-center h-[20px] w-[36px] rounded-full border p-0.5 cursor-pointer ${
+                            rule.enabled
+                              ? 'bg-[#164635] border-[#164635] justify-end'
+                              : 'bg-[#1D1D24] border-[#3B3B45] justify-start'
+                          }`}
+                        >
+                          <span
+                            className={`w-[14px] h-[14px] rounded-full ${
+                              rule.enabled ? 'bg-[#34D399]' : 'bg-[#7E7E8A]'
+                            }`}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${rule.id}`}
+                          onClick={() =>
+                            setCustomPolicies(state.customPolicies.filter((r) => r.id !== rule.id))
+                          }
+                          className="p-1 text-text-secondary hover:text-block-text cursor-pointer"
+                        >
+                          <Trash2 size={14} strokeWidth={1.5} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* 480px slide-over Red-Team drawer */}

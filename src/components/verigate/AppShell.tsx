@@ -167,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="w-full h-[34px] px-3 flex items-center gap-2 text-xs font-medium rounded-md border border-border-default bg-surface text-text-primary hover:border-border-strong cursor-pointer"
         >
           <Code2 size={15} strokeWidth={1.5} />
-          <span>Drop-In SDK</span>
+          <span>SDK &amp; MCP Connect</span>
         </button>
         <button
           type="button"

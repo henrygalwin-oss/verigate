@@ -28,6 +28,7 @@ import {
   type ApprovalRequest,
   type AuditEntry,
   type AuditVerifyResult,
+  type CustomPolicyRule,
   type ExecutionPermit,
   type LedgerEvent,
   type PolicyRule,
@@ -43,6 +44,7 @@ interface PersistedState {
   version: 1;
   activePolicies: PolicyRule[];
   defaultPolicies: PolicyRule[];
+  customPolicies: CustomPolicyRule[];
   auditEntries: AuditEntry[];
   approvalRequests: ApprovalRequest[];
   refundLedger: LedgerEvent[];
@@ -88,6 +90,7 @@ type Action =
   | { type: 'SET_VIEW'; payload: ViewId }
   | { type: 'SET_SELECTED_APPROVAL'; payload: string | null }
   | { type: 'SET_POLICIES'; payload: PolicyRule[] }
+  | { type: 'SET_CUSTOM_POLICIES'; payload: CustomPolicyRule[] }
   | { type: 'SET_TAMPER_ACTIVE'; payload: boolean }
   | { type: 'TOGGLE_EMERGENCY_LOCKDOWN'; payload?: boolean }
   | {
@@ -118,6 +121,7 @@ const EMPTY_STATE: StoreState = {
   version: 1,
   activePolicies: [],
   defaultPolicies: [],
+  customPolicies: [],
   auditEntries: [],
   approvalRequests: [],
   refundLedger: [],
@@ -160,6 +164,7 @@ function reducer(state: StoreState, action: Action): StoreState {
         ...state,
         activePolicies: action.payload.activePolicies,
         defaultPolicies: action.payload.defaultPolicies,
+        customPolicies: [],
         auditEntries: action.payload.auditEntries,
         approvalRequests: action.payload.approvalRequests,
         refundLedger: [],
@@ -189,6 +194,8 @@ function reducer(state: StoreState, action: Action): StoreState {
       return { ...state, selectedApprovalId: action.payload };
     case 'SET_POLICIES':
       return { ...state, activePolicies: action.payload };
+    case 'SET_CUSTOM_POLICIES':
+      return { ...state, customPolicies: action.payload };
     case 'SET_TAMPER_ACTIVE':
       return { ...state, tamperSimulationActive: action.payload };
     case 'TOGGLE_EMERGENCY_LOCKDOWN':
@@ -339,6 +346,7 @@ function readPersisted(): PersistedState | null {
       version: 1,
       activePolicies: parsed.activePolicies,
       defaultPolicies: parsed.defaultPolicies,
+      customPolicies: Array.isArray(parsed.customPolicies) ? parsed.customPolicies : [],
       auditEntries: parsed.auditEntries,
       approvalRequests: parsed.approvalRequests,
       refundLedger: Array.isArray(parsed.refundLedger) ? parsed.refundLedger : [],
@@ -388,6 +396,7 @@ interface StoreContextValue {
   setActiveView: (view: ViewId) => void;
   setSelectedApprovalId: (id: string | null) => void;
   setActivePolicies: (policies: PolicyRule[]) => void;
+  setCustomPolicies: (rules: CustomPolicyRule[]) => void;
   setTamperSimulationActive: (active: boolean) => void;
   toggleEmergencyLockdown: (next?: boolean) => void;
   unfreezeSession: (sessionId: string) => Promise<void>;
@@ -481,6 +490,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       version: 1,
       activePolicies: state.activePolicies,
       defaultPolicies: state.defaultPolicies,
+      customPolicies: state.customPolicies,
       auditEntries: state.auditEntries,
       approvalRequests: state.approvalRequests,
       refundLedger: state.refundLedger,
@@ -494,6 +504,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     state.hydrated,
     state.activePolicies,
     state.defaultPolicies,
+    state.customPolicies,
     state.auditEntries,
     state.approvalRequests,
     state.refundLedger,
@@ -587,6 +598,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
           emergencyLockdown: snap.emergencyLockdown,
           sessionQuarantined: Boolean(snap.quarantinedSessions[request.sessionId]),
           consecutiveSessionBlocks: snap.sessionBlockStreaks[request.sessionId] ?? 0,
+          customPolicies: snap.customPolicies,
         };
 
         const res = await verifyToolCallApi(payload);
@@ -710,6 +722,10 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_POLICIES', payload: policies });
   }, []);
 
+  const setCustomPolicies = useCallback((rules: CustomPolicyRule[]) => {
+    dispatch({ type: 'SET_CUSTOM_POLICIES', payload: rules });
+  }, []);
+
   const setTamperSimulationActive = useCallback((active: boolean) => {
     dispatch({ type: 'SET_TAMPER_ACTIVE', payload: active });
   }, []);
@@ -769,6 +785,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setActiveView,
       setSelectedApprovalId,
       setActivePolicies,
+      setCustomPolicies,
       setTamperSimulationActive,
       toggleEmergencyLockdown,
       unfreezeSession,
@@ -787,6 +804,7 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setActiveView,
       setSelectedApprovalId,
       setActivePolicies,
+      setCustomPolicies,
       setTamperSimulationActive,
       toggleEmergencyLockdown,
       unfreezeSession,

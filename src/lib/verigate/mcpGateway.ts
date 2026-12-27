@@ -1,4 +1,5 @@
 import { canonicalJson, createAuditEntry, sha256Hex, verifyExecutionPermit } from './crypto';
+import { validateCustomPolicies } from './customPolicies';
 import { buildApprovalRequest, verifyToolCall } from './engine';
 import { validateToolCallRequest } from './fastGuard';
 import { VALID_ROLES } from './policies';
@@ -707,6 +708,22 @@ export async function handleMcpJsonRpcRequest(
         ? (meta.auditHead as AuditHead)
         : undefined;
 
+    let customPolicies;
+    if (meta.customPolicies !== undefined) {
+      const customCheck = validateCustomPolicies(meta.customPolicies);
+      if (!customCheck.ok) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: MCP_ERROR_CODES.INVALID_PARAMS,
+            message: customCheck.message,
+          },
+        };
+      }
+      customPolicies = customCheck.rules;
+    }
+
     const result: VerificationResult = await verifyToolCall(toolRequest, {
       recentLedger,
       mode,
@@ -717,6 +734,7 @@ export async function handleMcpJsonRpcRequest(
         typeof meta.consecutiveSessionBlocks === 'number'
           ? meta.consecutiveSessionBlocks
           : undefined,
+      customPolicies,
     });
 
     const auditEntry: AuditEntry = createAuditEntry({

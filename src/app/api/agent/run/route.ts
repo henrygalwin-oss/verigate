@@ -4,10 +4,12 @@ import {
   createAuditEntry,
   proposeAgentToolCall,
   VALID_ROLES,
+  validateCustomPolicies,
   verifyExecutionPermit,
   verifyToolCall,
   type ActorRole,
   type AuditHead,
+  type CustomPolicyRule,
   type LedgerEvent,
   type PolicyRule,
   type ToolCallRequest,
@@ -110,12 +112,22 @@ export async function POST(req: Request) {
         ? body.consecutiveSessionBlocks
         : undefined;
 
+    let customPolicies: CustomPolicyRule[] | undefined;
+    if (body.customPolicies !== undefined) {
+      const check = validateCustomPolicies(body.customPolicies);
+      if (!check.ok) {
+        return jsonError(400, 'INVALID_CUSTOM_POLICIES', check.message);
+      }
+      customPolicies = check.rules;
+    }
+
     const result = await verifyToolCall(toolRequest, {
       recentLedger,
       mode,
       emergencyLockdown,
       sessionQuarantined,
       consecutiveSessionBlocks,
+      customPolicies,
     });
 
     // Step 3: Execute ONLY on APPROVE or MODIFY after single-use HMAC permit verification

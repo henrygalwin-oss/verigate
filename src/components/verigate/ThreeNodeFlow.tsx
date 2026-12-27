@@ -51,10 +51,10 @@ export function ThreeNodeFlow({
         : 'border-block-border bg-block-fill';
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-col md:flex-row md:items-stretch gap-2 md:gap-0">
+    <div className="space-y-1.5">
+      <div className="flex flex-col md:flex-row md:items-stretch gap-1.5 md:gap-0">
         {/* Node 1: AI AGENT */}
-        <div className="flex-1 min-w-0 border border-border-default bg-panel rounded-md p-2.5 space-y-1">
+        <div className="flex-1 min-w-0 border border-border-default bg-panel rounded-md px-2.5 py-2 space-y-0.5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-secondary">
               <Bot size={14} strokeWidth={1.5} />
@@ -86,7 +86,7 @@ export function ThreeNodeFlow({
         </div>
 
         {/* Node 2: VERIGATE FIREWALL */}
-        <div className={`flex-1 min-w-0 border rounded-md p-2.5 space-y-1 ${gateStyle}`}>
+        <div className={`flex-1 min-w-0 border rounded-md px-2.5 py-2 space-y-0.5 ${gateStyle}`}>
           <div className="flex items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-primary">
               {verdict === 'BLOCK' ? (
@@ -140,7 +140,7 @@ export function ThreeNodeFlow({
         </div>
 
         {/* Node 3: TARGET TOOL */}
-        <div className={`flex-1 min-w-0 border rounded-md p-2.5 space-y-1 ${targetStyle}`}>
+        <div className={`flex-1 min-w-0 border rounded-md px-2.5 py-2 space-y-0.5 ${targetStyle}`}>
           <div className="flex items-center justify-between gap-1.5">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-secondary">
               <Server size={14} strokeWidth={1.5} />
@@ -187,15 +187,13 @@ export function ThreeNodeFlow({
         </div>
       </div>
 
-      {/* Agent reasoning callout when executed via Live Agent Mode */}
+      {/* Subtle hairline agent reasoning quote (no heavy nested border box) */}
       {agentMeta && (
-        <div className="border border-border-default bg-surface rounded-md px-3 py-2 flex flex-wrap items-start justify-between gap-2 text-xs">
-          <div className="min-w-0">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary mr-2">
-              Agent Thought:
-            </span>
-            <span className="text-text-primary leading-relaxed">{agentMeta.agentThought}</span>
-          </div>
+        <div className="border-l-2 border-l-border-strong pl-2.5 py-0.5 text-xs leading-snug">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary mr-1.5">
+            Agent Thought
+          </span>
+          <span className="text-text-secondary">{agentMeta.agentThought}</span>
         </div>
       )}
     </div>

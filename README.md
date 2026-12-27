@@ -151,7 +151,7 @@ Requires **Node.js `>=20.9`**.
 npm ci
 cp .env.example .env.local   # optional: add GEMINI_API_KEY and VERIGATE_PERMIT_SECRET
 npm run dev                  # http://localhost:3000
-npm test                     # Vitest suite (86 tests)
+npm test                     # Vitest suite (87 tests)
 npx tsc --noEmit             # Strict TypeScript check
 npm run lint                 # ESLint CLI
 npm run build                # Production build

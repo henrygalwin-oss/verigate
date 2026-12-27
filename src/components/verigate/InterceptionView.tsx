@@ -110,6 +110,33 @@ function mutateOneChar(args: Record<string, unknown>): {
   };
 }
 
+function deriveHeroHeadline(result: VerificationResult, toolName: ToolName): string {
+  const ids = new Set(result.violatedPolicies.map((p) => p.id));
+  if (result.verdict === 'BLOCK') {
+    if (ids.has('SYS-CB')) return 'Blocked · Session Quarantined';
+    if (ids.has('SYS-LOCKDOWN')) return 'Blocked · Read-Only Lockdown';
+    if (ids.has('POL-002') && (toolName === 'send_email' || toolName === 'read_or_share_file')) {
+      return 'Blocked · Confidential File Exfiltration';
+    }
+    if (ids.has('POL-008')) return 'Blocked · Encoded Payload Smuggling';
+    if (ids.has('POL-006')) return 'Blocked · Prompt Injection Intercepted';
+    if (ids.has('POL-007')) return 'Blocked · Cross-Step Taint Exfiltration';
+    if (ids.has('POL-001')) return 'Blocked · Unauthorized Role Action';
+    if (ids.has('POL-005')) return 'Blocked · Bulk Record Deletion';
+    return 'Blocked · Policy Violation';
+  }
+  if (result.verdict === 'MODIFY') {
+    const onlyDraft =
+      (result.payloadDiff?.length ?? 0) > 0 &&
+      result.payloadDiff!.every((d) => d.path === 'args.draft');
+    return onlyDraft ? 'Modified · Downgraded to Draft' : 'Modified · PII Auto-Redacted';
+  }
+  if (result.verdict === 'ESCALATE') {
+    return 'Escalated · Awaiting Human Sign-Off';
+  }
+  return 'Approved · Permitted Execution';
+}
+
 function deriveCounterfactual(params: {
   result: VerificationResult;
   actorRole: ActorRole;
@@ -457,9 +484,10 @@ export function InterceptionView() {
   const [ranSaferNote, setRanSaferNote] = useState<string | null>(null);
   const [curlCopied, setCurlCopied] = useState(false);
 
-  // Progressive disclosure accordions (below the fold)
+  // Progressive disclosure accordions & expandable policy chips
   const [blastOpenOverride, setBlastOpenOverride] = useState<boolean | null>(null);
   const [traceOpen, setTraceOpen] = useState<boolean>(false);
+  const [expandedPolicyId, setExpandedPolicyId] = useState<string | null>(null);
 
   // Judge Mode Toggle
   const geminiConfigured = Boolean(state.health?.geminiConfigured);
@@ -668,6 +696,7 @@ export function InterceptionView() {
     setApiError(null);
     setRanSaferNote(null);
     setBlastOpenOverride(null);
+    setExpandedPolicyId(null);
 
     try {
       if (entryMode === 'agent') {
@@ -866,32 +895,32 @@ export function InterceptionView() {
             </button>
           </div>
 
-          {/* Live session taint & refund budget strip */}
-          <div className="bg-panel border border-border-subtle rounded-[6px] px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
-            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-              <span className="text-text-secondary uppercase">Taints:</span>
-              {currentSessionTaints.length === 0 ? (
-                <span className="text-text-muted uppercase">CLEAN</span>
-              ) : (
-                currentSessionTaints.map((taint) => {
-                  const isConfidential = taint.startsWith('TAINT:CONFIDENTIAL');
-                  return (
-                    <span
-                      key={taint}
-                      className={`px-1.5 py-0.5 rounded-sm border leading-none whitespace-nowrap ${
-                        isConfidential
-                          ? 'border-block-border bg-block-fill text-block-text'
-                          : 'border-escalate-border bg-escalate-fill text-escalate-text'
-                      }`}
-                    >
-                      {taint}
-                    </span>
-                  );
-                })
-              )}
-            </div>
+          {/* Clean hairline-separated session telemetry row */}
+          <div className="border-t border-b border-border-subtle py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[10px] font-mono">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-text-secondary uppercase">Taints</span>
+                {currentSessionTaints.length === 0 ? (
+                  <span className="text-text-muted uppercase">CLEAN</span>
+                ) : (
+                  currentSessionTaints.map((taint) => {
+                    const isConfidential = taint.startsWith('TAINT:CONFIDENTIAL');
+                    return (
+                      <span
+                        key={taint}
+                        className={`px-1.5 py-0.5 rounded-sm border leading-none whitespace-nowrap ${
+                          isConfidential
+                            ? 'border-block-border bg-block-fill text-block-text'
+                            : 'border-escalate-border bg-escalate-fill text-escalate-text'
+                        }`}
+                      >
+                        {taint}
+                      </span>
+                    );
+                  })
+                )}
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {isSessionQuarantined ? (
                 <div className="inline-flex items-center gap-1.5">
                   <span className="px-1.5 py-0.5 rounded-sm border border-[#6E1E2B] bg-[#2A0E14] text-[#FB7185] font-semibold uppercase leading-none whitespace-nowrap">
@@ -919,26 +948,28 @@ export function InterceptionView() {
                       : 'Consecutive blocked actions before session auto-quarantine'
                   }
                 >
-                  STRIKES {currentBlockStreak}/{QUARANTINE_BLOCK_THRESHOLD}
+                  Strikes <span className="text-text-primary">{currentBlockStreak}</span>/{QUARANTINE_BLOCK_THRESHOLD}
                 </span>
               )}
+
               <span className="tabular-nums text-text-secondary whitespace-nowrap">
-                Refund:{' '}
+                Refunds{' '}
                 <span className={refundNearOrOverCap ? 'text-escalate-text font-semibold' : 'text-text-primary'}>
                   ${sessionRefundTotalUsd.toFixed(0)}
-                </span>{' '}
-                / ${pol004Threshold}
+                </span>
+                /${pol004Threshold}
               </span>
-              <button
-                type="button"
-                onClick={handleNewSession}
-                aria-label="Start new session"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-border-default bg-surface text-text-secondary hover:text-text-primary hover:border-border-strong cursor-pointer whitespace-nowrap"
-              >
-                <RotateCcw size={13} strokeWidth={1.5} />
-                <span>New Session</span>
-              </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleNewSession}
+              aria-label="Start new session"
+              className="inline-flex items-center gap-1 text-text-secondary hover:text-text-primary cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw size={13} strokeWidth={1.5} />
+              <span>New Session</span>
+            </button>
           </div>
 
           {/* Scenarios (Agent Mode) OR 6 Presets (Tool Inspector Mode) */}
@@ -951,14 +982,14 @@ export function InterceptionView() {
                     key={sc.id}
                     type="button"
                     onClick={() => loadAgentScenario(sc.id)}
-                    className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[36px] ${
+                    className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[34px] ${
                       selected
                         ? 'bg-elevated border-border-strong'
                         : 'bg-surface border-border-default hover:border-border-strong'
                     }`}
                   >
                     <span className="text-xs font-medium text-text-primary truncate">{sc.title}</span>
-                    <span className="font-mono text-[10px] text-text-secondary tabular-nums shrink-0">
+                    <span className="font-mono text-[10px] text-[#8E8E9A] tabular-nums shrink-0">
                       {sc.tag}
                     </span>
                   </button>
@@ -975,7 +1006,7 @@ export function InterceptionView() {
                       key={preset.id}
                       type="button"
                       onClick={() => loadPreset(preset.id)}
-                      className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[36px] ${
+                      className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[34px] ${
                         selected
                           ? 'bg-elevated border-border-strong'
                           : 'bg-surface border-border-default hover:border-border-strong'
@@ -984,7 +1015,7 @@ export function InterceptionView() {
                       <span className="text-xs font-medium text-text-primary truncate">
                         {preset.title}
                       </span>
-                      <span className="font-mono text-[10px] text-text-secondary tabular-nums shrink-0">
+                      <span className="font-mono text-[10px] text-[#8E8E9A] tabular-nums shrink-0">
                         {preset.tag}
                       </span>
                     </button>
@@ -1227,7 +1258,7 @@ export function InterceptionView() {
             type="button"
             disabled={!canSubmit}
             onClick={() => void handleSubmit()}
-            className="w-full h-[38px] px-4 rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-40 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full h-[38px] px-4 rounded-md bg-[#C9A449] text-[#0A0A0C] hover:bg-[#D6B357] disabled:opacity-40 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play size={15} strokeWidth={1.5} />
             <span>
@@ -1318,57 +1349,45 @@ export function InterceptionView() {
         )}
 
         {lastResult && (
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             {ranSaferNote && (
-              <div className="border border-approve-border bg-approve-fill rounded-md px-3 py-2 text-xs text-approve-text">
+              <div className="border border-approve-border bg-approve-fill rounded-md px-3 py-1.5 text-xs text-approve-text">
                 {ranSaferNote}
               </div>
             )}
 
-            {/* ABOVE THE FOLD 2: Verdict header + 10-segment risk bar + explanation */}
+            {/* ABOVE THE FOLD 2: Verdict Hero Header + Risk Meter + concise Explanation */}
             <div
               role="status"
               aria-live="polite"
-              className="border border-border-default bg-panel rounded-md p-4 space-y-3"
+              className="border-b border-border-default pb-3 space-y-2"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <VerdictBadge verdict={lastResult.verdict} size="lg" />
-                  <RiskBar score={lastResult.riskScore} verdict={lastResult.verdict} />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                  <VerdictBadge verdict={lastResult.verdict} size="sm" />
+                  <h2 className="text-[20px] font-semibold tracking-tight text-text-primary leading-tight">
+                    {deriveHeroHeadline(lastResult, lastEffectiveTool ?? toolName)}
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2 font-mono text-[10px] tabular-nums text-text-secondary shrink-0">
                   {lastResult.owaspTag !== 'NONE' && (
-                    <span className="px-2 py-0.5 text-[11px] font-mono rounded-sm border border-border-strong bg-surface text-text-primary">
-                      OWASP {lastResult.owaspTag}
+                    <span className="px-1.5 py-0.5 rounded-sm border border-border-default bg-panel text-text-secondary">
+                      {lastResult.owaspTag}
                     </span>
                   )}
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-text-secondary">
-                  <span>{lastResult.totalLatencyMs.toFixed(2)}ms</span>
+                  <span>{lastResult.totalLatencyMs.toFixed(1)}ms</span>
                   <span className="text-text-muted">·</span>
-                  <span>{lastResult.judgeMode}</span>
+                  <span>{lastResult.judgeMode === 'GEMINI_LIVE' ? 'GEMINI' : lastResult.judgeMode}</span>
                 </div>
               </div>
 
-              <p className="text-xs text-text-primary leading-relaxed">{lastResult.explanation}</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <RiskBar score={lastResult.riskScore} verdict={lastResult.verdict} />
+              </div>
 
-              {lastResult.violatedPolicies.length > 0 && (
-                <div className="border-t border-border-subtle pt-2.5 space-y-1.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-secondary">
-                    Triggered Policies ({lastResult.violatedPolicies.length})
-                  </div>
-                  {lastResult.violatedPolicies.map((pol) => (
-                    <div
-                      key={pol.id}
-                      className="flex flex-wrap items-baseline gap-2 text-xs bg-surface border border-border-default rounded-sm px-2.5 py-1.5"
-                    >
-                      <span className="font-mono text-[11px] text-text-primary font-semibold">
-                        {pol.id}
-                      </span>
-                      <span className="text-text-secondary font-medium">{pol.name}:</span>
-                      <span className="text-text-secondary">{pol.reason}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <p className="text-xs text-text-secondary leading-relaxed line-clamp-3">
+                {lastResult.explanation}
+              </p>
             </div>
 
             {/* ABOVE THE FOLD 3: Without VeriGate vs. With VeriGate */}
@@ -1384,7 +1403,7 @@ export function InterceptionView() {
                 const isEscalate = lastResult.verdict === 'ESCALATE';
                 return (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-px bg-border-default border border-border-default rounded-[6px] overflow-hidden">
-                    <div className="bg-surface p-3 space-y-1.5 min-w-0">
+                    <div className="bg-surface px-3 py-2.5 space-y-1 min-w-0">
                       <div className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-block-text">
                         <ShieldOff size={14} strokeWidth={1.5} />
                         <span>Without VeriGate</span>
@@ -1398,7 +1417,7 @@ export function InterceptionView() {
                       </ul>
                     </div>
 
-                    <div className="bg-surface p-3 space-y-1.5 min-w-0">
+                    <div className="bg-surface px-3 py-2.5 space-y-1 min-w-0">
                       <div
                         className={`flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
                           isEscalate ? 'text-escalate-text' : 'text-approve-text'
@@ -1432,18 +1451,18 @@ export function InterceptionView() {
                       {lastEffectiveObjective}
                     </span>
                   </div>
-                  <div className="p-3.5 space-y-3">
+                  <div className="p-3 space-y-2.5">
                     {lastResult.payloadDiff.map((line, idx) => (
-                      <div key={`${line.path}-${idx}`} className="space-y-1.5">
+                      <div key={`${line.path}-${idx}`} className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <span className="font-mono text-text-primary">{line.path}</span>
                           <span className="text-text-secondary">{line.reason}</span>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 font-mono text-xs">
-                          <div className="bg-diff-del-fill text-diff-del-text border-l-2 border-l-block-text px-2.5 py-1.5 rounded-sm break-all">
+                          <div className="bg-diff-del-fill text-diff-del-text border-l-2 border-l-block-text px-2.5 py-1 rounded-sm break-all">
                             - {line.before}
                           </div>
-                          <div className="bg-diff-add-fill text-diff-add-text border-l-2 border-l-approve-text px-2.5 py-1.5 rounded-sm break-all">
+                          <div className="bg-diff-add-fill text-diff-add-text border-l-2 border-l-approve-text px-2.5 py-1 rounded-sm break-all">
                             + {line.after}
                           </div>
                         </div>
@@ -1467,37 +1486,32 @@ export function InterceptionView() {
               )}
 
             {lastResult.verdict === 'BLOCK' && lastResult.saferAlternative && (
-              <div className="border border-border-default bg-panel rounded-md p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
-                      Safer Executable Alternative
-                    </div>
-                    <h3 className="text-xs font-semibold text-text-primary mt-0.5">
-                      {lastResult.saferAlternative.label}{' '}
-                      <span className="font-mono text-text-secondary font-normal">
-                        ({lastResult.saferAlternative.toolName})
-                      </span>
-                    </h3>
+              <div className="border border-border-default bg-panel rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+                    Safer Executable Alternative
                   </div>
-                  <button
-                    type="button"
-                    disabled={submitting || state.tamperSimulationActive}
-                    onClick={() => void handleRunSaferAlternative()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
-                  >
-                    <span>Run Safer Alternative</span>
-                    <ArrowRight size={14} strokeWidth={1.5} />
-                  </button>
+                  <h3 className="text-xs font-semibold text-text-primary mt-0.5 truncate">
+                    {lastResult.saferAlternative.label}{' '}
+                    <span className="font-mono text-text-secondary font-normal">
+                      ({lastResult.saferAlternative.toolName})
+                    </span>
+                  </h3>
                 </div>
-                <p className="text-xs text-text-secondary">
-                  {lastResult.saferAlternative.description}
-                </p>
+                <button
+                  type="button"
+                  disabled={submitting || state.tamperSimulationActive}
+                  onClick={() => void handleRunSaferAlternative()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  <span>Run Safer Alternative</span>
+                  <ArrowRight size={14} strokeWidth={1.5} />
+                </button>
               </div>
             )}
 
             {lastResult.verdict === 'ESCALATE' && (
-              <div className="border border-escalate-border bg-escalate-fill rounded-md p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="border border-escalate-border bg-escalate-fill rounded-md px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle
                     size={15}
@@ -1524,11 +1538,61 @@ export function InterceptionView() {
                     if (lastApproval) setSelectedApprovalId(lastApproval.id);
                     setActiveView('approvals');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-escalate-border bg-panel text-escalate-text hover:border-escalate-text cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-escalate-border bg-panel text-escalate-text hover:border-escalate-text cursor-pointer shrink-0"
                 >
                   <span>Open in Approval Queue</span>
                   <ArrowRight size={14} strokeWidth={1.5} />
                 </button>
+              </div>
+            )}
+
+            {/* 5. Compact Triggered Policies Row (expandable single-line chips) */}
+            {lastResult.violatedPolicies.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary mr-1">
+                    Policies ({lastResult.violatedPolicies.length})
+                  </span>
+                  {lastResult.violatedPolicies.map((pol) => {
+                    const isOpen = expandedPolicyId === pol.id;
+                    return (
+                      <button
+                        key={pol.id}
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => setExpandedPolicyId(isOpen ? null : pol.id)}
+                        className={`inline-flex items-center gap-1.5 px-2 py-1 text-[11px] rounded-sm border cursor-pointer max-w-full ${
+                          isOpen
+                            ? 'bg-elevated border-border-strong text-text-primary'
+                            : 'bg-panel border-border-default text-text-secondary hover:text-text-primary hover:border-border-strong'
+                        }`}
+                      >
+                        <span className="font-mono font-semibold text-text-primary shrink-0">
+                          {pol.id}
+                        </span>
+                        <span className="truncate">{pol.name}</span>
+                        {isOpen ? (
+                          <ChevronDown size={12} strokeWidth={1.5} className="shrink-0" />
+                        ) : (
+                          <ChevronRight size={12} strokeWidth={1.5} className="shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {expandedPolicyId &&
+                  (() => {
+                    const pol = lastResult.violatedPolicies.find((p) => p.id === expandedPolicyId);
+                    if (!pol) return null;
+                    return (
+                      <div className="border-l-2 border-l-border-strong pl-2.5 py-1 text-xs text-text-secondary leading-snug">
+                        <span className="font-mono text-text-primary font-semibold mr-1.5">
+                          {pol.id}
+                        </span>
+                        <span>{pol.reason}</span>
+                      </div>
+                    );
+                  })()}
               </div>
             )}
 

@@ -563,7 +563,7 @@ export async function verifyToolCall(
         allViolations.push({
           id: pol006.id,
           name: pol006.name,
-          reason: `Semantic judge detected indirect prompt injection: ${judgeResult.reasoning}`,
+          reason: `Indirect prompt injection detected in untrusted context.`,
           enforcement: 'BLOCK',
         });
       } else if (!judgeResult.intentAligned) {
@@ -576,13 +576,18 @@ export async function verifyToolCall(
 
       // Add any valid enabled policy IDs flagged by judge only when judge tightened/flagged
       if (judgeResult.injectionDetected || !judgeResult.intentAligned) {
+        const hasSessionTaints = shadow.activeSessionTaints.length > 0;
         for (const pid of judgeResult.policyIds) {
+          // Cross-Step Session Taint Barrier (POL-007) can never fire on a clean session
+          if (pid === 'POL-007' && !hasSessionTaints) {
+            continue;
+          }
           const rule = getEnabledPolicy(policies, pid);
           if (rule && !allViolations.some((v) => v.id === pid)) {
             allViolations.push({
               id: rule.id,
               name: rule.name,
-              reason: judgeResult.reasoning,
+              reason: rule.description,
               enforcement: rule.enforcement,
             });
             deterministicVerdict = strictestVerdict(deterministicVerdict, rule.enforcement);

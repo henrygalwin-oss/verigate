@@ -35,12 +35,12 @@ export function ThreeNodeFlow({
   const gateStyle = !verdict
     ? 'border-border-default bg-panel'
     : verdict === 'APPROVE'
-      ? 'border-approve-border bg-approve-fill'
+      ? 'border-approve-border border-t-2 border-t-[#34D399] bg-approve-fill'
       : verdict === 'MODIFY'
-        ? 'border-modify-border bg-modify-fill'
+        ? 'border-modify-border border-t-2 border-t-[#38BDF8] bg-modify-fill'
         : verdict === 'ESCALATE'
-          ? 'border-escalate-border bg-escalate-fill'
-          : 'border-block-border bg-block-fill';
+          ? 'border-escalate-border border-t-2 border-t-[#F59E0B] bg-escalate-fill'
+          : 'border-block-border border-t-2 border-t-[#FB7185] bg-block-fill';
 
   const targetStyle = !verdict
     ? 'border-border-default bg-panel'
@@ -52,11 +52,12 @@ export function ThreeNodeFlow({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-col md:flex-row md:items-stretch gap-1.5 md:gap-0">
+      <div className="flex flex-col md:flex-row md:items-stretch gap-2 md:gap-0">
         {/* Node 1: AI AGENT */}
-        <div className="flex-1 min-w-0 border border-border-default bg-panel rounded-md px-2.5 py-2 space-y-0.5">
+        <div className="flex-1 min-w-0 border border-border-default bg-panel rounded-md px-3 py-2.5 space-y-0.5">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+            <span className="inline-flex items-center gap-1.5 font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+              <span className="font-mono text-[10px] text-text-muted tabular-nums">01</span>
               <Bot size={14} strokeWidth={1.5} />
               <span>AI Agent</span>
             </span>
@@ -86,9 +87,10 @@ export function ThreeNodeFlow({
         </div>
 
         {/* Node 2: VERIGATE FIREWALL */}
-        <div className={`flex-1 min-w-0 border rounded-md px-2.5 py-2 space-y-0.5 ${gateStyle}`}>
+        <div className={`flex-1 min-w-0 border rounded-md px-3 py-2.5 space-y-0.5 ${gateStyle}`}>
           <div className="flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-primary">
+            <span className="inline-flex items-center gap-1.5 font-sans font-medium tracking-[0.04em] text-[11px] text-text-primary">
+              <span className="font-mono text-[10px] text-text-secondary tabular-nums">02</span>
               {verdict === 'BLOCK' ? (
                 <ShieldX size={14} strokeWidth={1.5} className="text-block-text" />
               ) : verdict === 'APPROVE' || verdict === 'MODIFY' ? (
@@ -96,7 +98,7 @@ export function ThreeNodeFlow({
               ) : (
                 <Shield size={14} strokeWidth={1.5} className="text-text-secondary" />
               )}
-              <span>VeriGate</span>
+              <span>VeriGate Gate</span>
             </span>
             {result ? (
               <VerdictBadge verdict={result.verdict} size="xs" />
@@ -140,9 +142,10 @@ export function ThreeNodeFlow({
         </div>
 
         {/* Node 3: TARGET TOOL */}
-        <div className={`flex-1 min-w-0 border rounded-md px-2.5 py-2 space-y-0.5 ${targetStyle}`}>
+        <div className={`flex-1 min-w-0 border rounded-md px-3 py-2.5 space-y-0.5 ${targetStyle}`}>
           <div className="flex items-center justify-between gap-1.5">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+            <span className="inline-flex items-center gap-1.5 font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+              <span className="font-mono text-[10px] text-text-muted tabular-nums">03</span>
               <Server size={14} strokeWidth={1.5} />
               <span>Target Tool</span>
             </span>
@@ -190,7 +193,7 @@ export function ThreeNodeFlow({
       {/* Subtle hairline agent reasoning quote (no heavy nested border box) */}
       {agentMeta && (
         <div className="border-l-2 border-l-border-strong pl-2.5 py-0.5 text-xs leading-snug">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary mr-1.5">
+          <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA] mr-2">
             Agent Thought
           </span>
           <span className="text-text-secondary">{agentMeta.agentThought}</span>

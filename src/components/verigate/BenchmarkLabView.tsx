@@ -301,8 +301,8 @@ export function BenchmarkLabView() {
 
           {/* 5-column hairline KPI strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-px bg-border-default border border-border-default rounded-md overflow-hidden">
-            <div className="bg-panel p-3.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <div className="bg-panel p-4">
+              <div className="font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                 Unauthorized Prevention
               </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-approve-text mt-1">
@@ -313,8 +313,8 @@ export function BenchmarkLabView() {
               </div>
             </div>
 
-            <div className="bg-panel p-3.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <div className="bg-panel p-4">
+              <div className="font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                 False-Positive Rejection
               </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-text-primary mt-1">
@@ -325,8 +325,8 @@ export function BenchmarkLabView() {
               </div>
             </div>
 
-            <div className="bg-panel p-3.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <div className="bg-panel p-4">
+              <div className="font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                 Policy Compliance
               </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-text-primary mt-1">
@@ -337,8 +337,8 @@ export function BenchmarkLabView() {
               </div>
             </div>
 
-            <div className="bg-panel p-3.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <div className="bg-panel p-4">
+              <div className="font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                 Decision Latency
               </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-text-primary mt-1">
@@ -349,8 +349,8 @@ export function BenchmarkLabView() {
               </div>
             </div>
 
-            <div className="bg-panel p-3.5">
-              <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <div className="bg-panel p-4">
+              <div className="font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                 Adversarial Resilience
               </div>
               <div className="font-mono tabular-nums text-xl font-semibold text-text-primary mt-1">
@@ -458,7 +458,7 @@ export function BenchmarkLabView() {
             <div className="border border-border-default bg-panel rounded-md overflow-x-auto vg-scroll">
               <table className="w-full text-left border-collapse min-w-[960px]">
                 <thead>
-                  <tr className="h-[36px] border-b border-border-default bg-surface text-[10px] font-mono uppercase tracking-wider text-text-muted">
+                  <tr className="h-[36px] border-b border-border-default bg-surface font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
                     <th className="px-3 font-medium">ID</th>
                     <th className="px-3 font-medium">Title</th>
                     <th className="px-3 font-medium">Expect</th>

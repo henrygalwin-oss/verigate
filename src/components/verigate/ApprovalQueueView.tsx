@@ -167,7 +167,7 @@ export function ApprovalQueueView() {
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-0 border-b border-border-default pb-4">
               <div className="xl:pr-5 pb-4 xl:pb-0 space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+                  <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                     Original User Objective
                   </span>
                   <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-approve-border bg-approve-fill text-approve-text">
@@ -197,7 +197,7 @@ export function ApprovalQueueView() {
 
               <div className="xl:pl-5 xl:border-l border-t xl:border-t-0 border-border-default pt-4 xl:pt-0 space-y-2.5 min-w-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-text-secondary">
+                  <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                     Proposed Call &amp; Blast Radius
                   </span>
                   <VerdictBadge verdict="ESCALATE" size="xs" />
@@ -207,23 +207,29 @@ export function ApprovalQueueView() {
                   <code>{JSON.stringify(selected.proposedArgs, null, 2)}</code>
                 </pre>
 
-                <div className="grid grid-cols-3 gap-3 text-[11px] font-mono tabular-nums pt-1 border-t border-border-subtle">
-                  <div>
-                    <div className="text-[10px] text-text-secondary uppercase">Rows Affected</div>
-                    <div className="text-text-primary mt-0.5">
+                <div className="grid grid-cols-3 divide-x divide-border-subtle pt-2 border-t border-border-subtle">
+                  <div className="pr-3">
+                    <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+                      Rows Affected
+                    </div>
+                    <div className="font-mono text-xs tabular-nums text-text-primary mt-0.5">
                       {selected.shadowImpact.rowsAffected}
                       {selected.shadowImpact.tableSize ? `/${selected.shadowImpact.tableSize}` : ''}
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[10px] text-text-secondary uppercase">Exposure</div>
-                    <div className="text-text-primary mt-0.5">
+                  <div className="px-3">
+                    <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+                      Exposure
+                    </div>
+                    <div className="font-mono text-xs tabular-nums text-text-primary mt-0.5">
                       ${selected.shadowImpact.financialExposureUsd.toFixed(2)}
                     </div>
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] text-text-secondary uppercase">Reversibility</div>
-                    <div className="text-text-primary mt-0.5 truncate">
+                  <div className="pl-3 min-w-0">
+                    <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+                      Reversibility
+                    </div>
+                    <div className="font-mono text-xs text-text-primary mt-0.5 truncate">
                       {selected.shadowImpact.reversibility}
                     </div>
                   </div>

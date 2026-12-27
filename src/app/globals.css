@@ -2,9 +2,9 @@
 
 @theme {
   /* Core surfaces */
-  --color-canvas: #0A0A0C;
-  --color-panel: #101013;
-  --color-surface: #16161B;
+  --color-canvas: #08080A;
+  --color-panel: #101014;
+  --color-surface: #15151B;
   --color-elevated: #1D1D24;
 
   /* Solid neutral hairline borders */
@@ -69,7 +69,7 @@
 @layer base {
   html,
   body {
-    background-color: #0A0A0C;
+    background-color: #08080A;
     color: #F3F3F1;
     font-family: var(--font-ibm-plex-sans), "IBM Plex Sans", system-ui, sans-serif;
     overflow-x: hidden;

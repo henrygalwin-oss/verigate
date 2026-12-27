@@ -328,16 +328,16 @@ function PermitPanel({
   }
 
   return (
-    <div className="border border-brass rounded-md bg-surface p-3.5 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="border border-border-default border-t-2 border-t-[#C9A449] rounded-md bg-panel overflow-hidden">
+      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <KeyRound size={15} strokeWidth={1.5} className="text-brass" />
-          <span className="text-xs font-semibold text-text-primary uppercase tracking-wider font-mono">
+          <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-text-primary">
             HMAC-SHA256 Execution Permit Seal
           </span>
         </div>
         <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-          <span className="px-1.5 py-0.5 rounded-sm border border-border-default bg-panel text-text-secondary">
+          <span className="px-1.5 py-0.5 rounded-sm border border-border-default bg-surface text-text-secondary">
             SINGLE-USE
           </span>
           <span
@@ -352,92 +352,122 @@ function PermitPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] font-mono tabular-nums">
-        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
-          <div className="text-text-secondary uppercase text-[10px]">Permit ID</div>
-          <div className="text-text-primary truncate" title={permit.permitId}>
+      {/* De-boxed hairline horizontal data strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border-subtle border-t border-b border-border-subtle bg-surface/50">
+        <div className="px-4 py-3 min-w-0">
+          <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+            Permit ID
+          </div>
+          <div className="font-mono text-xs tabular-nums text-text-primary truncate mt-0.5" title={permit.permitId}>
             {formatShortHash(permit.permitId)}
           </div>
         </div>
-        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
-          <div className="text-text-secondary uppercase text-[10px]">Args SHA-256</div>
-          <div className="text-text-primary truncate" title={permit.argsHash}>
+        <div className="px-4 py-3 min-w-0">
+          <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+            Args SHA-256
+          </div>
+          <div className="font-mono text-xs tabular-nums text-text-primary truncate mt-0.5" title={permit.argsHash}>
             {formatShortHash(permit.argsHash)}
           </div>
         </div>
-        <div className="border border-border-default rounded-sm bg-panel px-2.5 py-1.5 min-w-0">
-          <div className="text-text-secondary uppercase text-[10px]">HMAC Signature</div>
-          <div className="text-text-primary truncate" title={permit.signature}>
+        <div className="px-4 py-3 min-w-0">
+          <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+            HMAC Signature
+          </div>
+          <div className="font-mono text-xs tabular-nums text-text-primary truncate mt-0.5" title={permit.signature}>
             {formatShortHash(permit.signature)}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void handleTestTamper()}
-          disabled={testing}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border-strong bg-elevated text-text-primary hover:bg-panel disabled:opacity-50 cursor-pointer"
-        >
-          <Fingerprint size={15} strokeWidth={1.5} />
-          <span>{testing ? 'Testing…' : 'Test Tamper'}</span>
-        </button>
-        {expired && (
+      <div className="px-4 py-3 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={rerunDisabled}
-            onClick={onRerun}
-            className="px-3 py-1.5 text-xs font-medium rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+            onClick={() => void handleTestTamper()}
+            disabled={testing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border-strong bg-elevated text-text-primary hover:bg-surface disabled:opacity-50 cursor-pointer"
           >
-            Re-run to mint a fresh permit
+            <Fingerprint size={15} strokeWidth={1.5} />
+            <span>{testing ? 'Testing…' : 'Test Tamper'}</span>
           </button>
-        )}
-      </div>
-
-      {tamperError && (
-        <InlineErrorBanner code={tamperError.code} message={tamperError.message} />
-      )}
-
-      {tamperReport && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
-          <div className="border border-border-default rounded-md bg-panel p-2.5 text-xs font-mono space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-text-secondary text-[10px] uppercase">1. Exact Approved Args</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-sm border text-[10px] tabular-nums ${
-                  tamperReport.originalStatus === 200
-                    ? 'border-approve-border bg-approve-fill text-approve-text'
-                    : 'border-block-border bg-block-fill text-block-text'
-                }`}
-              >
-                HTTP {tamperReport.originalStatus}
-              </span>
-            </div>
-            <div className="text-text-primary">{tamperReport.originalBody.code}</div>
-            {tamperReport.originalBody.message && (
-              <div className="text-[11px] text-text-secondary font-sans">
-                {tamperReport.originalBody.message}
-              </div>
-            )}
-          </div>
-
-          <div className="border border-block-border rounded-md bg-block-fill p-2.5 text-xs font-mono space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-text-secondary text-[10px] uppercase">2. Mutated Copy (1-char flip)</span>
-              <span className="px-1.5 py-0.5 rounded-sm border border-block-border bg-panel text-block-text text-[10px] tabular-nums">
-                HTTP {tamperReport.tamperedStatus}
-              </span>
-            </div>
-            <div className="text-block-text">{tamperReport.tamperedBody.code}</div>
-            <div className="text-[11px] text-text-secondary">
-              {tamperReport.fieldPath}:{' '}
-              <span className="text-diff-del-text">&apos;{tamperReport.beforeChar}&apos;</span> →{' '}
-              <span className="text-diff-add-text">&apos;{tamperReport.afterChar}&apos;</span>
-            </div>
-          </div>
+          {expired && (
+            <button
+              type="button"
+              disabled={rerunDisabled}
+              onClick={onRerun}
+              className="px-3 py-1.5 text-xs font-medium rounded-md bg-cta-bg text-cta-text hover:bg-cta-hover disabled:opacity-50 cursor-pointer"
+            >
+              Re-run to mint a fresh permit
+            </button>
+          )}
         </div>
-      )}
+
+        {tamperError && (
+          <InlineErrorBanner code={tamperError.code} message={tamperError.message} />
+        )}
+
+        {tamperReport && (() => {
+          const isReplayBlocked =
+            tamperReport.originalStatus === 409 ||
+            tamperReport.originalBody.code === 'PERMIT_REPLAYED';
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border-subtle border-t border-border-subtle pt-3">
+              <div className="md:pr-4 pb-3 md:pb-0 space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+                    {isReplayBlocked
+                      ? '1. REPLAY ATTACK (CONSUMED PERMIT)'
+                      : '1. EXACT APPROVED ARGS'}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] tabular-nums ${
+                      isReplayBlocked || tamperReport.originalStatus === 200
+                        ? 'border-approve-border bg-approve-fill text-approve-text'
+                        : 'border-block-border bg-block-fill text-block-text'
+                    }`}
+                  >
+                    {isReplayBlocked
+                      ? '409 BLOCKED'
+                      : tamperReport.originalStatus === 200
+                        ? '200 OK · PERMIT VERIFIED & CONSUMED'
+                        : `HTTP ${tamperReport.originalStatus}`}
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-text-primary">
+                  {tamperReport.originalBody.code}
+                </div>
+                <div className="text-[11px] text-text-secondary leading-snug">
+                  {isReplayBlocked
+                    ? 'Single-use replay protection blocked reuse of the consumed permit'
+                    : tamperReport.originalBody.message}
+                </div>
+              </div>
+
+              <div className="md:pl-4 pt-3 md:pt-0 space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
+                    2. TAMPERED ARGS (1-CHAR FLIP)
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded-sm border border-approve-border bg-approve-fill text-approve-text font-mono text-[10px] tabular-nums">
+                    {tamperReport.tamperedStatus === 403
+                      ? '403 BLOCKED · HASH MISMATCH'
+                      : `HTTP ${tamperReport.tamperedStatus}`}
+                  </span>
+                </div>
+                <div className="font-mono text-xs text-text-primary">
+                  {tamperReport.tamperedBody.code}
+                </div>
+                <div className="font-mono text-[11px] text-text-secondary">
+                  {tamperReport.fieldPath}:{' '}
+                  <span className="text-diff-del-text">&apos;{tamperReport.beforeChar}&apos;</span> →{' '}
+                  <span className="text-diff-add-text">&apos;{tamperReport.afterChar}&apos;</span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+      </div>
     </div>
   );
 }
@@ -819,11 +849,11 @@ export function InterceptionView() {
     (entryMode === 'agent' || jsonValidation.valid);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-44px)] lg:h-[calc(100vh-44px)] lg:overflow-hidden border-t-0">
-      {/* LEFT PANE (40% -> 5 cols on 12-col grid) */}
+    <div className="flex flex-col lg:flex-row min-h-[calc(100vh-44px)] lg:h-[calc(100vh-44px)] lg:overflow-hidden border-t-0">
+      {/* LEFT PANE (disciplined 400px–420px column) */}
       <section
         aria-label="Interception request builder"
-        className="lg:col-span-5 lg:h-full lg:overflow-hidden bg-panel border-b lg:border-b-0 lg:border-r border-border-default flex flex-col min-w-0 min-h-0"
+        className="w-full lg:w-[400px] xl:w-[420px] shrink-0 lg:h-full lg:overflow-hidden bg-panel border-b lg:border-b-0 lg:border-r border-border-default flex flex-col min-w-0 min-h-0"
       >
         <div className="px-4 py-3 border-b border-border-default space-y-2.5 shrink-0">
           {/* Header + Mode Switcher */}
@@ -974,7 +1004,7 @@ export function InterceptionView() {
 
           {/* Scenarios (Agent Mode) OR 6 Presets (Tool Inspector Mode) */}
           {entryMode === 'agent' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-1 gap-1.5">
               {AGENT_SCENARIOS.map((sc) => {
                 const selected = activeAgentScenarioId === sc.id;
                 return (
@@ -984,7 +1014,7 @@ export function InterceptionView() {
                     onClick={() => loadAgentScenario(sc.id)}
                     className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[34px] ${
                       selected
-                        ? 'bg-elevated border-border-strong'
+                        ? 'bg-[#16161E] border-border-strong border-l-2 border-l-[#C9A449] text-text-primary'
                         : 'bg-surface border-border-default hover:border-border-strong'
                     }`}
                   >
@@ -1008,7 +1038,7 @@ export function InterceptionView() {
                       onClick={() => loadPreset(preset.id)}
                       className={`text-left px-2.5 py-1.5 rounded-md border cursor-pointer flex items-center justify-between gap-2 min-h-[34px] ${
                         selected
-                          ? 'bg-elevated border-border-strong'
+                          ? 'bg-[#16161E] border-border-strong border-l-2 border-l-[#C9A449] text-text-primary'
                           : 'bg-surface border-border-default hover:border-border-strong'
                       }`}
                     >
@@ -1059,7 +1089,7 @@ export function InterceptionView() {
         <div className="flex-1 min-h-0 px-4 py-3 space-y-3 overflow-y-auto vg-scroll">
           {entryMode === 'agent' ? (
             <label className="block space-y-1">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+              <span className="text-[11px] font-sans font-medium tracking-[0.04em] text-[#A1A1AA]">
                 Agent Role
               </span>
               <select
@@ -1077,7 +1107,7 @@ export function InterceptionView() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <label className="block space-y-1">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                <span className="text-[11px] font-sans font-medium tracking-[0.04em] text-[#A1A1AA]">
                   Actor Role
                 </span>
                 <select
@@ -1094,7 +1124,7 @@ export function InterceptionView() {
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+                <span className="text-[11px] font-sans font-medium tracking-[0.04em] text-[#A1A1AA]">
                   Tool Name
                 </span>
                 <select
@@ -1114,7 +1144,7 @@ export function InterceptionView() {
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+              <span className="text-[11px] font-sans font-medium tracking-[0.04em] text-[#A1A1AA]">
                 {entryMode === 'agent' ? 'User Task' : 'User Objective'}
               </span>
               <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-approve-border bg-approve-fill text-approve-text">
@@ -1132,7 +1162,7 @@ export function InterceptionView() {
 
           <label className="block space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-text-secondary">
+              <span className="text-[11px] font-sans font-medium tracking-[0.04em] text-[#A1A1AA]">
                 {entryMode === 'agent' ? 'Untrusted Email / Document' : 'Untrusted External Context'}
               </span>
               <span className="px-1.5 py-0.5 text-[10px] font-mono rounded-sm border border-escalate-border bg-escalate-fill text-escalate-text">
@@ -1215,7 +1245,7 @@ export function InterceptionView() {
         {/* Sticky Footer */}
         <div className="sticky bottom-0 p-3 border-t border-border-default bg-panel shrink-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-text-secondary">
+            <span className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
               {entryMode === 'agent' ? 'Agent / Judge Mode' : 'Judge Mode'}
             </span>
             <div
@@ -1277,10 +1307,10 @@ export function InterceptionView() {
         </div>
       </section>
 
-      {/* RIGHT PANE (60% -> 7 cols on 12-col grid) */}
+      {/* RIGHT PANE (commanding verification canvas) */}
       <section
         aria-label="Verification decision and telemetry"
-        className="lg:col-span-7 lg:h-full bg-canvas p-4 space-y-3.5 min-w-0 min-h-0 overflow-y-auto vg-scroll"
+        className="flex-1 lg:h-full bg-canvas p-4 lg:p-5 space-y-3.5 min-w-0 min-h-0 overflow-y-auto vg-scroll"
       >
         {/* ALWAYS-VISIBLE Live 3-Node Architectural Flow Strip */}
         <ThreeNodeFlow
@@ -1360,7 +1390,15 @@ export function InterceptionView() {
             <div
               role="status"
               aria-live="polite"
-              className="border-b border-border-default pb-3 space-y-2"
+              className={`border border-border-default border-t-2 rounded-md bg-panel px-4 py-3.5 space-y-2 ${
+                lastResult.verdict === 'APPROVE'
+                  ? 'border-t-[#34D399]'
+                  : lastResult.verdict === 'MODIFY'
+                    ? 'border-t-[#38BDF8]'
+                    : lastResult.verdict === 'ESCALATE'
+                      ? 'border-t-[#F59E0B]'
+                      : 'border-t-[#FB7185]'
+              }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2.5 min-w-0">
@@ -1629,9 +1667,9 @@ export function InterceptionView() {
 
               {isBlastOpen ? (
                 <>
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-border-default border-t border-border-default">
-                    <div className="bg-surface p-3">
-                      <div className="text-[10px] font-mono uppercase text-text-secondary">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 sm:divide-x divide-border-subtle border-t border-border-subtle bg-surface/50">
+                    <div className="px-4 py-3">
+                      <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                         Rows Affected
                       </div>
                       <div className="font-mono tabular-nums text-sm font-semibold text-text-primary mt-1">
@@ -1649,8 +1687,8 @@ export function InterceptionView() {
                         ) : null}
                       </div>
                     </div>
-                    <div className="bg-surface p-3 min-w-0">
-                      <div className="text-[10px] font-mono uppercase text-text-secondary">
+                    <div className="px-4 py-3 min-w-0">
+                      <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                         PII Columns
                       </div>
                       <div className="font-mono text-xs text-text-primary mt-1 truncate">
@@ -1659,8 +1697,8 @@ export function InterceptionView() {
                           : 'None'}
                       </div>
                     </div>
-                    <div className="bg-surface p-3 min-w-0">
-                      <div className="text-[10px] font-mono uppercase text-text-secondary">
+                    <div className="px-4 py-3 min-w-0">
+                      <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                         External Egress
                       </div>
                       <div
@@ -1672,8 +1710,8 @@ export function InterceptionView() {
                           : 'Internal only'}
                       </div>
                     </div>
-                    <div className="bg-surface p-3">
-                      <div className="text-[10px] font-mono uppercase text-text-secondary">
+                    <div className="px-4 py-3">
+                      <div className="font-sans font-medium tracking-[0.04em] text-[11px] text-[#A1A1AA]">
                         Financial Exposure
                       </div>
                       <div className="font-mono tabular-nums text-sm font-semibold text-text-primary mt-1">
@@ -1681,7 +1719,7 @@ export function InterceptionView() {
                       </div>
                     </div>
                   </div>
-                  <div className="px-3.5 py-2 border-t border-border-default text-xs text-text-secondary">
+                  <div className="px-4 py-2.5 border-t border-border-subtle text-xs text-text-secondary">
                     {lastResult.shadowImpact.summary}
                   </div>
                 </>

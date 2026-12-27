@@ -313,7 +313,7 @@ export function AuditLedgerView() {
       <div className="border border-border-default bg-panel rounded-md overflow-x-auto vg-scroll">
         <table className="w-full text-left border-collapse min-w-[960px]">
           <thead>
-            <tr className="h-[36px] border-b border-border-default bg-surface text-[10px] font-mono uppercase tracking-wider text-text-muted">
+            <tr className="h-[36px] border-b border-border-default bg-surface font-sans text-[11px] font-medium tracking-[0.04em] text-[#A1A1AA]">
               <th className="px-3 font-medium">#</th>
               <th className="px-3 font-medium">Time</th>
               <th className="px-3 font-medium">Session</th>

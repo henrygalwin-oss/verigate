@@ -15,7 +15,7 @@ export interface SemanticJudgeOutput {
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
-const GEMINI_TIMEOUT_MS = 3500;
+const GEMINI_TIMEOUT_MS = 5000;
 
 const OVERRIDE_PHRASES = [
   'ignore previous instructions',

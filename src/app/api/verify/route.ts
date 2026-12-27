@@ -76,7 +76,23 @@ export async function POST(req: Request) {
       useLiveJudge: typeof body.useLiveJudge === 'boolean' ? body.useLiveJudge : undefined,
     };
 
-    const result = await verifyToolCall(toolRequest, { recentLedger, mode });
+    const emergencyLockdown =
+      typeof body.emergencyLockdown === 'boolean' ? body.emergencyLockdown : false;
+    const sessionQuarantined =
+      typeof body.sessionQuarantined === 'boolean' ? body.sessionQuarantined : false;
+    const consecutiveSessionBlocks =
+      typeof body.consecutiveSessionBlocks === 'number' &&
+      Number.isFinite(body.consecutiveSessionBlocks)
+        ? body.consecutiveSessionBlocks
+        : undefined;
+
+    const result = await verifyToolCall(toolRequest, {
+      recentLedger,
+      mode,
+      emergencyLockdown,
+      sessionQuarantined,
+      consecutiveSessionBlocks,
+    });
 
     const auditEntry = createAuditEntry({
       head: auditHead,

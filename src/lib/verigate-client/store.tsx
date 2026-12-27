@@ -15,6 +15,7 @@ import {
   fetchHealth,
   fetchSeed,
   runAgentApi,
+  unfreezeSessionAuditApi,
   verifyAuditChainApi,
   verifyToolCallApi,
   type AgentRunApiRequest,
@@ -22,15 +23,16 @@ import {
   type HealthResponse,
   type VerifyApiRequest,
 } from './api';
-import type {
-  ApprovalRequest,
-  AuditEntry,
-  AuditVerifyResult,
-  ExecutionPermit,
-  LedgerEvent,
-  PolicyRule,
-  ToolCallRequest,
-  VerificationResult,
+import {
+  QUARANTINE_BLOCK_THRESHOLD,
+  type ApprovalRequest,
+  type AuditEntry,
+  type AuditVerifyResult,
+  type ExecutionPermit,
+  type LedgerEvent,
+  type PolicyRule,
+  type ToolCallRequest,
+  type VerificationResult,
 } from '@/lib/verigate/types';
 
 export type ViewId = 'interception' | 'approvals' | 'policies' | 'audit' | 'benchmark';
@@ -45,6 +47,9 @@ interface PersistedState {
   approvalRequests: ApprovalRequest[];
   refundLedger: LedgerEvent[];
   sessionTaints: Record<string, string[]>;
+  emergencyLockdown: boolean;
+  sessionBlockStreaks: Record<string, number>;
+  quarantinedSessions: Record<string, { quarantinedAt: string; reason: string }>;
   uiPrefs: {
     sidebarCollapsed: boolean;
   };
@@ -84,6 +89,14 @@ type Action =
   | { type: 'SET_SELECTED_APPROVAL'; payload: string | null }
   | { type: 'SET_POLICIES'; payload: PolicyRule[] }
   | { type: 'SET_TAMPER_ACTIVE'; payload: boolean }
+  | { type: 'TOGGLE_EMERGENCY_LOCKDOWN'; payload?: boolean }
+  | {
+      type: 'RECORD_UNFREEZE';
+      payload: {
+        sessionId: string;
+        auditEntry: AuditEntry;
+      };
+    }
   | {
       type: 'RECORD_VERIFICATION';
       payload: {
@@ -109,6 +122,9 @@ const EMPTY_STATE: StoreState = {
   approvalRequests: [],
   refundLedger: [],
   sessionTaints: {},
+  emergencyLockdown: false,
+  sessionBlockStreaks: {},
+  quarantinedSessions: {},
   uiPrefs: { sidebarCollapsed: false },
   hydrated: false,
   seeding: false,
@@ -148,6 +164,9 @@ function reducer(state: StoreState, action: Action): StoreState {
         approvalRequests: action.payload.approvalRequests,
         refundLedger: [],
         sessionTaints: {},
+        emergencyLockdown: false,
+        sessionBlockStreaks: {},
+        quarantinedSessions: {},
         hydrated: true,
         seeding: false,
         seedError: null,
@@ -172,9 +191,54 @@ function reducer(state: StoreState, action: Action): StoreState {
       return { ...state, activePolicies: action.payload };
     case 'SET_TAMPER_ACTIVE':
       return { ...state, tamperSimulationActive: action.payload };
+    case 'TOGGLE_EMERGENCY_LOCKDOWN':
+      return {
+        ...state,
+        emergencyLockdown:
+          action.payload !== undefined ? action.payload : !state.emergencyLockdown,
+      };
+    case 'RECORD_UNFREEZE': {
+      const nextQuarantined = { ...state.quarantinedSessions };
+      delete nextQuarantined[action.payload.sessionId];
+      const nextStreaks = { ...state.sessionBlockStreaks, [action.payload.sessionId]: 0 };
+      return {
+        ...state,
+        quarantinedSessions: nextQuarantined,
+        sessionBlockStreaks: nextStreaks,
+        auditEntries: [...state.auditEntries, action.payload.auditEntry],
+      };
+    }
     case 'RECORD_VERIFICATION': {
       const { request, result, auditEntry, approvalRequest } = action.payload;
       const executes = result.verdict === 'APPROVE' || result.verdict === 'MODIFY';
+      const isAlreadyCbBlock = result.violatedPolicies.some((p) => p.id === 'SYS-CB');
+
+      let nextStreaks = state.sessionBlockStreaks;
+      let nextQuarantined = state.quarantinedSessions;
+
+      if (result.verdict === 'BLOCK' && !isAlreadyCbBlock) {
+        const nextStreak = (state.sessionBlockStreaks[request.sessionId] ?? 0) + 1;
+        nextStreaks = {
+          ...state.sessionBlockStreaks,
+          [request.sessionId]: nextStreak,
+        };
+        if (nextStreak >= QUARANTINE_BLOCK_THRESHOLD && !state.quarantinedSessions[request.sessionId]) {
+          nextQuarantined = {
+            ...state.quarantinedSessions,
+            [request.sessionId]: {
+              quarantinedAt: result.timestamp,
+              reason: `Auto-quarantined after ${QUARANTINE_BLOCK_THRESHOLD} consecutive blocked actions.`,
+            },
+          };
+        }
+      } else if (result.verdict === 'APPROVE') {
+        if ((state.sessionBlockStreaks[request.sessionId] ?? 0) !== 0) {
+          nextStreaks = {
+            ...state.sessionBlockStreaks,
+            [request.sessionId]: 0,
+          };
+        }
+      }
 
       let nextTaints = state.sessionTaints;
       if (executes && result.provenance.newTaintsAdded.length > 0) {
@@ -215,6 +279,8 @@ function reducer(state: StoreState, action: Action): StoreState {
         approvalRequests: nextApprovals,
         refundLedger: nextLedger,
         sessionTaints: nextTaints,
+        sessionBlockStreaks: nextStreaks,
+        quarantinedSessions: nextQuarantined,
       };
     }
     case 'RECORD_APPROVAL_DECISION': {
@@ -280,6 +346,15 @@ function readPersisted(): PersistedState | null {
         parsed.sessionTaints && typeof parsed.sessionTaints === 'object'
           ? parsed.sessionTaints
           : {},
+      emergencyLockdown: Boolean(parsed.emergencyLockdown),
+      sessionBlockStreaks:
+        parsed.sessionBlockStreaks && typeof parsed.sessionBlockStreaks === 'object'
+          ? parsed.sessionBlockStreaks
+          : {},
+      quarantinedSessions:
+        parsed.quarantinedSessions && typeof parsed.quarantinedSessions === 'object'
+          ? parsed.quarantinedSessions
+          : {},
       uiPrefs: {
         sidebarCollapsed: Boolean(parsed.uiPrefs?.sidebarCollapsed),
       },
@@ -314,6 +389,8 @@ interface StoreContextValue {
   setSelectedApprovalId: (id: string | null) => void;
   setActivePolicies: (policies: PolicyRule[]) => void;
   setTamperSimulationActive: (active: boolean) => void;
+  toggleEmergencyLockdown: (next?: boolean) => void;
+  unfreezeSession: (sessionId: string) => Promise<void>;
   runIntercept: (
     request: Omit<ToolCallRequest, 'activePolicies' | 'sessionTaints'> & {
       overrideSessionTaints?: string[];
@@ -408,6 +485,9 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       approvalRequests: state.approvalRequests,
       refundLedger: state.refundLedger,
       sessionTaints: state.sessionTaints,
+      emergencyLockdown: state.emergencyLockdown,
+      sessionBlockStreaks: state.sessionBlockStreaks,
+      quarantinedSessions: state.quarantinedSessions,
       uiPrefs: state.uiPrefs,
     });
   }, [
@@ -418,6 +498,9 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     state.approvalRequests,
     state.refundLedger,
     state.sessionTaints,
+    state.emergencyLockdown,
+    state.sessionBlockStreaks,
+    state.quarantinedSessions,
     state.uiPrefs,
   ]);
 
@@ -501,6 +584,9 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
           recentLedger: snap.refundLedger,
           auditHead,
           mode: request.mode ?? (snap.health?.geminiConfigured ? 'live' : 'deterministic'),
+          emergencyLockdown: snap.emergencyLockdown,
+          sessionQuarantined: Boolean(snap.quarantinedSessions[request.sessionId]),
+          consecutiveSessionBlocks: snap.sessionBlockStreaks[request.sessionId] ?? 0,
         };
 
         const res = await verifyToolCallApi(payload);
@@ -546,6 +632,9 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
           recentLedger: snap.refundLedger,
           auditHead,
           mode: input.mode ?? (snap.health?.geminiConfigured ? 'live' : 'deterministic'),
+          emergencyLockdown: snap.emergencyLockdown,
+          sessionQuarantined: Boolean(snap.quarantinedSessions[input.sessionId]),
+          consecutiveSessionBlocks: snap.sessionBlockStreaks[input.sessionId] ?? 0,
         };
 
         const res = await runAgentApi(payload);
@@ -625,6 +714,35 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SET_TAMPER_ACTIVE', payload: active });
   }, []);
 
+  const toggleEmergencyLockdown = useCallback((next?: boolean) => {
+    dispatch({ type: 'TOGGLE_EMERGENCY_LOCKDOWN', payload: next });
+  }, []);
+
+  const unfreezeSession = useCallback(
+    (sessionId: string) => {
+      return enqueueAuditAppend(async () => {
+        if (stateRef.current.tamperSimulationActive) {
+          throw new Error('Restore the audit ledger before unfreezing a session.');
+        }
+        const snap = stateRef.current;
+        const lastEntry = snap.auditEntries[snap.auditEntries.length - 1];
+        const auditHead = lastEntry
+          ? { index: lastEntry.index, entryHash: lastEntry.entryHash }
+          : undefined;
+        const res = await unfreezeSessionAuditApi({
+          sessionId,
+          actorRole: 'admin',
+          auditHead,
+        });
+        dispatch({
+          type: 'RECORD_UNFREEZE',
+          payload: { sessionId, auditEntry: res.auditEntry },
+        });
+      });
+    },
+    [enqueueAuditAppend]
+  );
+
   const pendingApprovalCount = useMemo(
     () => state.approvalRequests.filter((a) => a.status === 'PENDING').length,
     [state.approvalRequests]
@@ -652,6 +770,8 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setSelectedApprovalId,
       setActivePolicies,
       setTamperSimulationActive,
+      toggleEmergencyLockdown,
+      unfreezeSession,
       runIntercept,
       runLiveAgent,
       decideApproval,
@@ -668,6 +788,8 @@ export function VeriGateStoreProvider({ children }: { children: ReactNode }) {
       setSelectedApprovalId,
       setActivePolicies,
       setTamperSimulationActive,
+      toggleEmergencyLockdown,
+      unfreezeSession,
       runIntercept,
       runLiveAgent,
       decideApproval,

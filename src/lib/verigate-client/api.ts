@@ -1,4 +1,9 @@
 import type {
+  McpManifestInspection,
+  McpToolManifest,
+  PinnedMcpTool,
+} from '@/lib/verigate/mcpGateway';
+import type {
   ApprovalRequest,
   AuditEntry,
   AuditHead,
@@ -51,6 +56,9 @@ export interface VerifyApiRequest extends ToolCallRequest {
   recentLedger?: LedgerEvent[];
   auditHead?: AuditHead;
   mode?: 'deterministic' | 'live';
+  emergencyLockdown?: boolean;
+  sessionQuarantined?: boolean;
+  consecutiveSessionBlocks?: number;
 }
 
 export interface VerifyApiResponse {
@@ -102,6 +110,9 @@ export interface AgentRunApiRequest {
   recentLedger?: LedgerEvent[];
   auditHead?: AuditHead;
   mode?: 'deterministic' | 'live';
+  emergencyLockdown?: boolean;
+  sessionQuarantined?: boolean;
+  consecutiveSessionBlocks?: number;
 }
 
 export interface AgentRunApiResponse {
@@ -240,6 +251,48 @@ export function verifyAuditChainApi(entries: AuditEntry[]): Promise<AuditVerifyR
 
 export function fetchShadowTwin(): Promise<ShadowTwinMetadata> {
   return requestJson<ShadowTwinMetadata>('/api/shadow-twin');
+}
+
+export interface McpGatewayMetadata {
+  protocolVersion: string;
+  serverInfo: { name: string; version: string };
+  endpoint: string;
+  tools: PinnedMcpTool[];
+  poisonedDemoManifest: McpToolManifest;
+  exampleToolsCall: Record<string, unknown>;
+}
+
+export interface McpJsonRpcResponse {
+  jsonrpc: '2.0';
+  id: string | number | null;
+  result?: Record<string, unknown> & { inspection?: McpManifestInspection };
+  error?: {
+    code: number;
+    message: string;
+    data?: Record<string, unknown>;
+  };
+}
+
+export function fetchMcpGateway(): Promise<McpGatewayMetadata> {
+  return requestJson<McpGatewayMetadata>('/api/mcp/gateway');
+}
+
+export function callMcpGateway(rpcPayload: Record<string, unknown>): Promise<McpJsonRpcResponse> {
+  return requestJson<McpJsonRpcResponse>('/api/mcp/gateway', {
+    method: 'POST',
+    body: JSON.stringify(rpcPayload),
+  });
+}
+
+export function unfreezeSessionAuditApi(payload: {
+  sessionId: string;
+  actorRole?: ToolCallRequest['actorRole'];
+  auditHead?: AuditHead;
+}): Promise<{ auditEntry: AuditEntry }> {
+  return requestJson<{ auditEntry: AuditEntry }>('/api/audit/unfreeze', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function runAgentApi(payload: AgentRunApiRequest): Promise<AgentRunApiResponse> {

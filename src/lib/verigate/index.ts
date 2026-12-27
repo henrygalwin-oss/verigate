@@ -12,3 +12,4 @@ export * from './benchmark';
 export * from './seed';
 export * from './sdk';
 export * from './agentRunner';
+export * from './mcpGateway';

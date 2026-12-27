@@ -258,6 +258,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </>
               )}
             </div>
+            {state.emergencyLockdown && (
+              <button
+                type="button"
+                onClick={() => setActiveView('policies')}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm border border-[#6E1E2B] bg-[#2A0E14] text-[#FB7185] font-mono text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap hover:border-[#FB7185] cursor-pointer"
+                title="Global Emergency Read-Only Kill Switch is active. Click to manage in Policy Studio."
+              >
+                <ShieldAlert size={13} strokeWidth={1.5} />
+                <span>LOCKDOWN · READ-ONLY</span>
+              </button>
+            )}
           </div>
 
           <div className="flex items-center divide-x divide-border-default shrink-0 font-mono text-[10px] sm:text-[11px] tracking-wider uppercase">

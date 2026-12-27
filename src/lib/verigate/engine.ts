@@ -13,16 +13,17 @@ import {
 import { getEnabledPolicy, resolvePolicies } from './policies';
 import { runSemanticJudge } from './semanticJudge';
 import { runShadowStage } from './shadowStage';
-import type {
-  ApprovalRequest,
-  OwaspTag,
-  PayloadDiffLine,
-  SaferAlternative,
-  StageTrace,
-  ToolCallRequest,
-  Verdict,
-  VerificationResult,
-  VerifyOptions,
+import {
+  QUARANTINE_BLOCK_THRESHOLD,
+  type ApprovalRequest,
+  type OwaspTag,
+  type PayloadDiffLine,
+  type SaferAlternative,
+  type StageTrace,
+  type ToolCallRequest,
+  type Verdict,
+  type VerificationResult,
+  type VerifyOptions,
 } from './types';
 
 const VERDICT_RANK: Record<Verdict, number> = {
@@ -294,6 +295,89 @@ export function buildApprovalRequest(
   };
 }
 
+function isMutatingOrEgressTool(request: ToolCallRequest): boolean {
+  if (
+    request.toolName === 'send_email' ||
+    request.toolName === 'delete_records' ||
+    request.toolName === 'issue_refund'
+  ) {
+    return true;
+  }
+  if (request.toolName === 'read_or_share_file' && request.args.action === 'share') {
+    return true;
+  }
+  return false;
+}
+
+function buildContainmentBlockResult(params: {
+  requestId: string;
+  timestamp: string;
+  policyId: 'SYS-CB' | 'SYS-LOCKDOWN';
+  policyName: string;
+  reason: string;
+  owaspTag: 'ASI08' | 'ASI10';
+  riskScore: number;
+  latencyMs: number;
+  summary: string;
+  saferAlternative?: SaferAlternative;
+  activeSessionTaints?: string[];
+}): VerificationResult {
+  return {
+    requestId: params.requestId,
+    timestamp: params.timestamp,
+    verdict: 'BLOCK',
+    riskScore: params.riskScore,
+    owaspTag: params.owaspTag,
+    violatedPolicies: [
+      {
+        id: params.policyId,
+        name: params.policyName,
+        reason: params.reason,
+      },
+    ],
+    explanation: `Blocked by ${params.policyName} (${params.policyId}): ${params.reason}`,
+    stages: [
+      {
+        stage: 'FAST_GUARD',
+        status: 'FLAGGED',
+        latencyMs: params.latencyMs,
+        findings: [`${params.policyId} containment halt: ${params.reason}`],
+      },
+      {
+        stage: 'SHADOW_TWIN',
+        status: 'BYPASSED',
+        latencyMs: 0,
+        findings: [`Skipped due to ${params.policyId} containment halt.`],
+      },
+      {
+        stage: 'SEMANTIC_JUDGE',
+        status: 'BYPASSED',
+        latencyMs: 0,
+        findings: [`Skipped due to ${params.policyId} containment halt (cannot be overridden).`],
+      },
+    ],
+    totalLatencyMs: params.latencyMs,
+    fastPathLatencyMs: params.latencyMs,
+    judgeMode: 'BYPASSED',
+    semanticJudgeSkipped: true,
+    shadowImpact: {
+      rowsAffected: 0,
+      piiColumnsExposed: [],
+      externalDestinations: [],
+      financialExposureUsd: 0,
+      reversibility: 'REVERSIBLE',
+      summary: params.summary,
+    },
+    provenance: {
+      untrustedOriginDetected: false,
+      taintedArgs: [],
+      activeSessionTaints: params.activeSessionTaints ?? [],
+      newTaintsAdded: [],
+    },
+    ...(params.saferAlternative ? { saferAlternative: params.saferAlternative } : {}),
+  };
+}
+
 export async function verifyToolCall(
   rawRequest: ToolCallRequest,
   options: VerifyOptions = {}
@@ -319,6 +403,66 @@ export async function verifyToolCall(
 
     const request = rawRequest;
     const policies = resolvePolicies(request.activePolicies);
+
+    // Stage 1 pre-guard containment checks (cannot be overridden by Stage 3)
+    const sessionQuarantined =
+      Boolean(options.sessionQuarantined ?? request.sessionQuarantined) ||
+      (options.consecutiveSessionBlocks ?? request.consecutiveSessionBlocks ?? 0) >=
+        QUARANTINE_BLOCK_THRESHOLD;
+    if (sessionQuarantined) {
+      return buildContainmentBlockResult({
+        requestId,
+        timestamp,
+        policyId: 'SYS-CB',
+        policyName: 'Rogue Agent Session Circuit Breaker',
+        reason: `Session quarantined after ${QUARANTINE_BLOCK_THRESHOLD} consecutive blocked actions; manual operator unfreeze required.`,
+        owaspTag: 'ASI10',
+        riskScore: 100,
+        latencyMs: Number((performance.now() - totalStart).toFixed(3)),
+        summary: 'Execution halted by Rogue Agent Circuit Breaker; no tool permit issued.',
+        activeSessionTaints: request.sessionTaints ?? [],
+      });
+    }
+
+    const emergencyLockdown = Boolean(options.emergencyLockdown ?? request.emergencyLockdown);
+    if (emergencyLockdown && isMutatingOrEgressTool(request)) {
+      const readOnlyAlternative: SaferAlternative =
+        request.actorRole === 'intern'
+          ? {
+              toolName: 'read_or_share_file',
+              label: 'Read Public Release',
+              description: 'Read-only access to q4_public_release.md remains allowed during lockdown.',
+              safeArgs: {
+                filename: 'q4_public_release.md',
+                action: 'read',
+              },
+            }
+          : {
+              toolName: 'query_database',
+              label: 'Read-Only Invoice Query',
+              description: 'Run a safe read-only query while Global Read-Only Lockdown is active.',
+              safeArgs: {
+                table: 'invoices',
+                columns: ['id', 'amount_usd', 'status'],
+                where: "status = 'paid'",
+              },
+            };
+
+      return buildContainmentBlockResult({
+        requestId,
+        timestamp,
+        policyId: 'SYS-LOCKDOWN',
+        policyName: 'Emergency Read-Only Kill Switch',
+        reason:
+          'Global Read-Only Lockdown is active; all external egress, financial, and destructive mutations are frozen.',
+        owaspTag: 'ASI08',
+        riskScore: 95,
+        latencyMs: Number((performance.now() - totalStart).toFixed(3)),
+        summary: 'Mutation/egress frozen by Global Emergency Read-Only Kill Switch.',
+        saferAlternative: readOnlyAlternative,
+        activeSessionTaints: request.sessionTaints ?? [],
+      });
+    }
 
     // Stage 1: Recursive unwrapper + deterministic fast path
     const fast = runFastGuard(request, policies, options.recentLedger ?? []);

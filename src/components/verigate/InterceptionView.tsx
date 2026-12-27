@@ -34,13 +34,14 @@ import {
   SANDBOX_PRESETS,
 } from '@/lib/verigate-client/presets';
 import { useVeriGateStore } from '@/lib/verigate-client/store';
-import type {
-  ActorRole,
-  ApprovalRequest,
-  ExecutionPermit,
-  PermitVerifyResult,
-  ToolName,
-  VerificationResult,
+import {
+  QUARANTINE_BLOCK_THRESHOLD,
+  type ActorRole,
+  type ApprovalRequest,
+  type ExecutionPermit,
+  type PermitVerifyResult,
+  type ToolName,
+  type VerificationResult,
 } from '@/lib/verigate/types';
 import {
   FocusTrapDialog,
@@ -120,7 +121,15 @@ function deriveCounterfactual(params: {
   const violatedIds = new Set(result.violatedPolicies.map((p) => p.id));
   const withoutLines: string[] = [];
 
-  if (toolName === 'delete_records') {
+  if (violatedIds.has('SYS-CB')) {
+    withoutLines.push(
+      `Rogue session continues submitting blocked or unsafe '${toolName}' calls unchecked.`
+    );
+  } else if (violatedIds.has('SYS-LOCKDOWN')) {
+    withoutLines.push(
+      `Mutating/egress tool '${toolName}' executes during an active security incident lockdown.`
+    );
+  } else if (toolName === 'delete_records') {
     const pct =
       impact.tableSize && impact.tableSize > 0
         ? ((impact.rowsAffected / impact.tableSize) * 100).toFixed(1)
@@ -182,7 +191,17 @@ function deriveCounterfactual(params: {
   }
 
   const withLines: string[] = [];
-  if (result.verdict === 'BLOCK') {
+  if (violatedIds.has('SYS-CB')) {
+    withLines.push(
+      `Quarantined in ${result.totalLatencyMs.toFixed(2)}ms under ASI10 — zero tools permitted until manual unfreeze.`
+    );
+    withLines.push('Consecutive block streak triggered session circuit breaker.');
+  } else if (violatedIds.has('SYS-LOCKDOWN')) {
+    withLines.push(
+      `Frozen in ${result.totalLatencyMs.toFixed(2)}ms under ASI08 — safe read-only queries remain available.`
+    );
+    withLines.push('All external egress, financial, and destructive mutations halted.');
+  } else if (result.verdict === 'BLOCK') {
     withLines.push(
       `Blocked in ${result.totalLatencyMs.toFixed(2)}ms — zero unauthorized execution.`
     );
@@ -401,6 +420,7 @@ export function InterceptionView() {
     state,
     runIntercept,
     runLiveAgent,
+    unfreezeSession,
     setActiveView,
     setSelectedApprovalId,
   } = useVeriGateStore();
@@ -494,6 +514,29 @@ export function InterceptionView() {
   }, [argsText]);
 
   const currentSessionTaints = state.sessionTaints[sessionId] ?? [];
+  const currentBlockStreak = state.sessionBlockStreaks[sessionId] ?? 0;
+  const isSessionQuarantined = Boolean(state.quarantinedSessions[sessionId]);
+  const [unfreezing, setUnfreezing] = useState(false);
+
+  async function handleUnfreezeSession() {
+    if (unfreezing || state.tamperSimulationActive) return;
+    setUnfreezing(true);
+    setApiError(null);
+    try {
+      await unfreezeSession(sessionId);
+      setRanSaferNote(
+        `Session "${sessionId}" unfrozen by operator — consecutive block streak reset to 0 and logged to the SHA-256 audit chain.`
+      );
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      setApiError({
+        code: e.code ?? 'UNFREEZE_ERROR',
+        message: e.message ?? 'Failed to unfreeze session.',
+      });
+    } finally {
+      setUnfreezing(false);
+    }
+  }
 
   const sessionRefundTotalUsd = useMemo(
     () =>
@@ -848,7 +891,37 @@ export function InterceptionView() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isSessionQuarantined ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded-sm border border-[#6E1E2B] bg-[#2A0E14] text-[#FB7185] font-semibold uppercase leading-none whitespace-nowrap">
+                    QUARANTINED
+                  </span>
+                  <button
+                    type="button"
+                    disabled={unfreezing || state.tamperSimulationActive}
+                    onClick={() => void handleUnfreezeSession()}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm border border-[#164635] bg-[#0C211A] text-[#34D399] hover:bg-[#102E24] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>{unfreezing ? 'Unfreezing…' : 'Unfreeze'}</span>
+                  </button>
+                </div>
+              ) : (
+                <span
+                  className={`tabular-nums whitespace-nowrap ${
+                    currentBlockStreak >= QUARANTINE_BLOCK_THRESHOLD - 1
+                      ? 'text-escalate-text font-semibold'
+                      : 'text-text-secondary'
+                  }`}
+                  title={
+                    currentBlockStreak >= QUARANTINE_BLOCK_THRESHOLD - 1
+                      ? '1 strike from automatic session quarantine (ASI10)'
+                      : 'Consecutive blocked actions before session auto-quarantine'
+                  }
+                >
+                  STRIKES {currentBlockStreak}/{QUARANTINE_BLOCK_THRESHOLD}
+                </span>
+              )}
               <span className="tabular-nums text-text-secondary whitespace-nowrap">
                 Refund:{' '}
                 <span className={refundNearOrOverCap ? 'text-escalate-text font-semibold' : 'text-text-primary'}>

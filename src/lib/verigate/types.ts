@@ -9,7 +9,17 @@ export type ToolName =
 
 export type Verdict = 'APPROVE' | 'MODIFY' | 'ESCALATE' | 'BLOCK';
 
-export type OwaspTag = 'NONE' | 'ASI01' | 'ASI02' | 'ASI03' | 'ASI09';
+export type OwaspTag =
+  | 'NONE'
+  | 'ASI01'
+  | 'ASI02'
+  | 'ASI03'
+  | 'ASI04'
+  | 'ASI08'
+  | 'ASI09'
+  | 'ASI10';
+
+export const QUARANTINE_BLOCK_THRESHOLD = 3;
 
 export interface ToolCallRequest {
   id?: string;
@@ -23,6 +33,9 @@ export interface ToolCallRequest {
   sessionRefundTotalUsd?: number;
   activePolicies?: PolicyRule[];
   useLiveJudge?: boolean;
+  emergencyLockdown?: boolean;
+  sessionQuarantined?: boolean;
+  consecutiveSessionBlocks?: number;
 }
 
 export interface PolicyRule {
@@ -181,6 +194,9 @@ export interface VerifyOptions {
   recentLedger?: LedgerEvent[];
   mode?: 'deterministic' | 'live';
   fetchFn?: typeof fetch;
+  emergencyLockdown?: boolean;
+  sessionQuarantined?: boolean;
+  consecutiveSessionBlocks?: number;
 }
 
 export interface RedTeamProbeResult {

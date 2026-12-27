@@ -100,7 +100,23 @@ export async function POST(req: Request) {
       activePolicies: body.activePolicies as PolicyRule[] | undefined,
     };
 
-    const result = await verifyToolCall(toolRequest, { recentLedger, mode });
+    const emergencyLockdown =
+      typeof body.emergencyLockdown === 'boolean' ? body.emergencyLockdown : false;
+    const sessionQuarantined =
+      typeof body.sessionQuarantined === 'boolean' ? body.sessionQuarantined : false;
+    const consecutiveSessionBlocks =
+      typeof body.consecutiveSessionBlocks === 'number' &&
+      Number.isFinite(body.consecutiveSessionBlocks)
+        ? body.consecutiveSessionBlocks
+        : undefined;
+
+    const result = await verifyToolCall(toolRequest, {
+      recentLedger,
+      mode,
+      emergencyLockdown,
+      sessionQuarantined,
+      consecutiveSessionBlocks,
+    });
 
     // Step 3: Execute ONLY on APPROVE or MODIFY after single-use HMAC permit verification
     let toolExecution: {

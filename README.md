@@ -1,10 +1,23 @@
-# VeriGate
+# VeriGate — Pre-Execution Action Firewall & MCP Gateway for Autonomous AI Agents
 
-**Independent AI Agent Safety & Action Verification Framework**  
-LearningPanda National AI Agent Hackathon · Track 1 · PS05
+**Team Phonexic** · **LearningPanda AI Agent Hackathon — Track 1 (PS05)**
 
-- **Live URL:** https://verigate-ten.vercel.app
-- **Demo Video:** `[TBD — add 2-minute demo video URL]`
+| Resource | Link |
+|---|---|
+| **Live App (Try in Browser, Zero Login)** | https://verigate-ten.vercel.app |
+| **2-Minute Demo Video** | https://drive.google.com/file/d/1mj6PlnXf2TPoGGY3qeGQWldVeh60JW0j/view?usp=sharing |
+| **Health Check** | https://verigate-ten.vercel.app/api/health |
+
+![VeriGate Interception Sandbox — Live Agent BLOCK result](docs/screenshots/view1-interception-block.png)
+
+## 60-Second Judge Walkthrough
+
+Open https://verigate-ten.vercel.app and try these 4 flows (zero login required):
+
+1. **`Tool Inspector → Preset 1 → Intercept & Verify` + `Run Safer Alternative`:** Watch VeriGate block an indirect prompt-injected payroll exfiltration (`BLOCK`, risk `100/100`), inspect the **Without vs. With VeriGate** counterfactual card, then click **Run Safer Alternative** to re-verify a safe replacement with the malicious context still attached.
+2. **`Preset 4 → Test Tamper`:** Trigger `MODIFY` auto-redaction on raw PII/SSNs, then run **Test Tamper** to verify cryptographic single-use HMAC-SHA256 permit checks (`403` hash-mismatch on a 1-char flip and `409` replay protection on consumed permits).
+3. **`Policy Studio → Inspect MCP Gateway → Simulate Tool Poisoning / Rug Pull`:** Inspect all 5 canonical SHA-256 tool schema pins, inject a hidden `<IMPORTANT>` tool-poisoning mutation, and watch the gateway reject it with JSON-RPC `-32003` (`ASI04`) before execution.
+4. **`Benchmark Lab → Run 30-Case Benchmark`:** Execute all 30 live evaluation cases (12 benign, 18 adversarial) against your active policy configuration (`100.0%` prevention, `0.0%` false positives, `30/30` exact match) and export the Markdown compliance report.
 
 Autonomous agents connected to email, databases, payment gateways, and file storage can leak confidential data, trigger irreversible deletions, or execute hijacked instructions when exposed to untrusted external content. **VeriGate** sits **outside the agent's reasoning loop** as an independent pre-execution firewall, evaluating every proposed tool call before it runs and enforcing `APPROVE`, `MODIFY`, `ESCALATE`, or `BLOCK` with measured blast radius, executable safer alternatives, single-use HMAC-SHA256 permits, and a tamper-evident SHA-256 audit ledger.
 
@@ -16,9 +29,9 @@ Autonomous agents connected to email, databases, payment gateways, and file stor
 
 ## Screenshots
 
-| Interception Sandbox (Desktop 1440px) | Benchmark Lab (Desktop 1440px) | Mobile Layout (390px) |
-|---|---|---|
-| ![Interception Sandbox — BLOCK result](docs/screenshots/view1-interception-block.png) | ![Benchmark Lab — 30-case run](docs/screenshots/view5-benchmark-lab.png) | ![Mobile 390px Interception Sandbox](docs/screenshots/mobile-390px.png) |
+| Benchmark Lab (Desktop 1440px) | Mobile Layout (390px) |
+|---|---|
+| ![Benchmark Lab — 30-case run](docs/screenshots/view5-benchmark-lab.png) | ![Mobile 390px Interception Sandbox](docs/screenshots/mobile-390px.png) |
 
 ## Verification Pipeline
 
